@@ -1,4 +1,10 @@
-use crossterm::event::{self, Event, KeyEventKind};
+use crossterm::{
+    event::{
+        self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
+    },
+    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
+    execute,
+};
 use muzoryn::{
     app::App,
     config::{self, Settings},
@@ -217,8 +223,11 @@ fn run(paths: Vec<PathBuf>) -> io::Result<()> {
     }
 
     let mut terminal = ratatui::init();
+    // Primera etapa del soporte de mouse: habilita eventos sin alterar el mapa de teclado.
+    let _ = execute!(io::stdout(), EnableMouseCapture, EnableBracketedPaste);
     let result = (|| -> io::Result<()> {
         let interval = Duration::from_millis(66);
+        let mut last_mouse_click: Option<(u16, u16, Instant)> = None;
         let mut last_update = Instant::now();
         let mut dirty = true;
         let mut osc_bg: Option<ratatui::style::Color> = None;
@@ -259,7 +268,12 @@ fn run(paths: Vec<PathBuf>) -> io::Result<()> {
                             dirty = true;
                             continue;
                         }
-                        let commands = if app.manual {
+                        let commands = if app.menu.is_some() {
+                            match app.menu_key(key) {
+                                Some(action) => app.action(action),
+                                None => Vec::new(),
+                            }
+                        } else if app.manual {
                             app.handle_manual_key(key);
                             Vec::new()
                         } else if app.input_active() {
@@ -269,6 +283,210 @@ fn run(paths: Vec<PathBuf>) -> io::Result<()> {
                         } else {
                             Vec::new()
                         };
+                        for command in commands {
+                            if let Err(error) = handle.send(command) {
+                                app.notify(error);
+                            }
+                        }
+                        dirty = true;
+                    }
+                    Event::Mouse(mouse) => {
+                        // El terminal envía un evento por cada movimiento del puntero (y al soltar o
+                        // arrastrar): no hacen nada, así que no se redibuja la interfaz por ellos.
+                        if matches!(
+                            mouse.kind,
+                            MouseEventKind::Moved | MouseEventKind::Up(_) | MouseEventKind::Drag(_)
+                        ) {
+                            continue;
+                        }
+                        let area = terminal.get_frame().area();
+                        // Con la terminal demasiado pequeña la interfaz no se dibuja: los clics no
+                        // deben actuar sobre controles invisibles.
+                        if area.width < 70 || area.height < 20 {
+                            continue;
+                        }
+                        let (col, row) = (mouse.column, mouse.row);
+                        let left = matches!(mouse.kind, MouseEventKind::Down(MouseButton::Left));
+                        let right = matches!(mouse.kind, MouseEventKind::Down(MouseButton::Right));
+                        let scroll: Option<i32> = match mouse.kind {
+                            MouseEventKind::ScrollUp => Some(-1),
+                            MouseEventKind::ScrollDown => Some(1),
+                            _ => None,
+                        };
+                        let mut commands: Vec<Command> = Vec::new();
+                        if app.menu.is_some() {
+                            // Menú contextual: clic en una fila la ejecuta; fuera o clic derecho lo cierra.
+                            if left {
+                                let hit = app.menu.as_ref().and_then(|m| {
+                                    let inside = col > m.x
+                                        && col < m.x + m.w.saturating_sub(1)
+                                        && row > m.y
+                                        && row <= m.y + m.rows;
+                                    inside.then(|| (row - m.y - 1) as usize)
+                                });
+                                match hit {
+                                    Some(r) => {
+                                        if let Some(action) = app.menu_take(Some(r)) {
+                                            commands = app.action(action);
+                                        }
+                                    }
+                                    None => app.menu = None,
+                                }
+                            } else if right {
+                                app.menu = None;
+                            } else if let Some(d) = scroll {
+                                app.menu_move(d);
+                            }
+                        } else if app.help
+                            || app.manual
+                            || app.dl_window
+                            || app.dl_choice.is_some()
+                            || app.folder_confirm.is_some()
+                        {
+                            // Ventanas informativas: rueda desplaza, clic derecho cierra, clic izquierdo
+                            // confirma (elección de descarga) o cierra (ayuda y manual).
+                            if app.manual {
+                                if let Some(d) = scroll {
+                                    let code = if d < 0 { KeyCode::Up } else { KeyCode::Down };
+                                    app.handle_manual_key(KeyEvent::new(code, KeyModifiers::NONE));
+                                } else if left || right {
+                                    commands = app.action(Action::Cancel);
+                                }
+                            } else if let Some(d) = scroll {
+                                commands =
+                                    app.action(if d < 0 { Action::Up } else { Action::Down });
+                            } else if left && app.folder_confirm.is_some() {
+                                let (_, accept, cancel) = muzoryn::ui::folder_confirm_layout(area);
+                                let at = ratatui::layout::Position::new(col, row);
+                                if accept.contains(at) {
+                                    commands = app.action(Action::Play);
+                                } else if cancel.contains(at) {
+                                    commands = app.action(Action::Cancel);
+                                }
+                            } else if left && app.dl_choice.is_some() {
+                                commands = app.action(Action::Play);
+                            } else if right || (left && app.help) {
+                                commands = app.action(Action::Cancel);
+                            }
+                        } else if app.directory_picker.is_some()
+                            || (app.input.is_some() && app.view != muzoryn::app::View::Busqueda)
+                        {
+                            // Diálogos de texto y selector de carpetas: mismas teclas, con el mouse.
+                            let code = if let Some(d) = scroll {
+                                Some(if d < 0 { KeyCode::Up } else { KeyCode::Down })
+                            } else if left {
+                                Some(KeyCode::Enter)
+                            } else if right {
+                                Some(KeyCode::Esc)
+                            } else {
+                                None
+                            };
+                            if let Some(code) = code {
+                                commands = app.handle_text(KeyEvent::new(code, KeyModifiers::NONE));
+                            }
+                        } else {
+                            let body_y = area.y.saturating_add(3);
+                            let body_h = area.height.saturating_sub(11);
+                            let content_x = if area.width >= 100 {
+                                area.x.saturating_add(24)
+                            } else {
+                                area.x
+                            };
+                            let content_w = if area.width >= 100 {
+                                area.width.saturating_sub(24)
+                            } else {
+                                area.width
+                            };
+                            let content =
+                                ratatui::layout::Rect::new(content_x, body_y, content_w, body_h);
+                            if left {
+                                if let Some(view) = ui::navigation_view_at(area, col, row) {
+                                    app.set_view(view);
+                                    last_mouse_click = None;
+                                } else if let (muzoryn::app::View::Ajustes, Some(section)) =
+                                    (app.view, ui::settings_section_at(area, col, row))
+                                {
+                                    app.settings_cur.index = section;
+                                    app.settings_cur.state.select(Some(section));
+                                    last_mouse_click = None;
+                                } else if let Some(position) =
+                                    ui::progress_seek_target(&app, area, col, row)
+                                {
+                                    commands.push(Command::SeekTo(position));
+                                    last_mouse_click = None;
+                                } else if let Some(target) = ui::volume_target(area, col, row) {
+                                    commands
+                                        .push(Command::VolumeDelta(target - app.snapshot.volume));
+                                    last_mouse_click = None;
+                                } else if let Some(action) =
+                                    ui::controls_action(&app, area, col, row)
+                                {
+                                    // Controles visibles del reproductor.
+                                    commands = app.action(action);
+                                    last_mouse_click = None;
+                                } else if app.mouse_select(col, row, content) {
+                                    let now = Instant::now();
+                                    let double_click = last_mouse_click
+                                        .map(|(x, y, at)| {
+                                            x == col
+                                                && y == row
+                                                && now.duration_since(at)
+                                                    <= Duration::from_millis(400)
+                                        })
+                                        .unwrap_or(false);
+                                    if double_click {
+                                        commands = app.action(Action::Play);
+                                        last_mouse_click = None;
+                                    } else {
+                                        last_mouse_click = Some((col, row, now));
+                                    }
+                                } else {
+                                    last_mouse_click = None;
+                                }
+                            } else if let Some(d) = scroll {
+                                let over_player = row >= area.height.saturating_sub(8)
+                                    && row < area.height.saturating_sub(3);
+                                let action = match (over_player, d < 0) {
+                                    (true, true) => Action::VolumeUp,
+                                    (true, false) => Action::VolumeDown,
+                                    (false, true) => Action::Up,
+                                    (false, false) => Action::Down,
+                                };
+                                commands = app.action(action);
+                                last_mouse_click = None;
+                            } else if right {
+                                // Clic derecho: selecciona lo señalado y abre el menú con todas las acciones.
+                                app.mouse_select(col, row, content);
+                                app.open_menu(col, row, area);
+                                last_mouse_click = None;
+                            }
+                        }
+                        for command in commands {
+                            if let Err(error) = handle.send(command) {
+                                app.notify(error);
+                            }
+                        }
+                        dirty = true;
+                    }
+                    Event::Paste(text) => {
+                        let mut commands: Vec<Command> = Vec::new();
+                        if app.input.is_some() {
+                            // Cuadro de texto abierto: el texto pegado se escribe como antes.
+                            for c in text.chars().filter(|c| !c.is_control()) {
+                                commands.extend(app.handle_text(KeyEvent::new(
+                                    KeyCode::Char(c),
+                                    KeyModifiers::NONE,
+                                )));
+                            }
+                        } else if app.directory_picker.is_none()
+                            && app.menu.is_none()
+                            && !(app.help || app.manual || app.dl_window)
+                            && app.dl_choice.is_none()
+                            && app.folder_confirm.is_none()
+                        {
+                            // Arrastrar archivos o carpetas a la terminal llega como rutas pegadas.
+                            commands = app.drop_paths(muzoryn::dropped::parse_paths(&text));
+                        }
                         for command in commands {
                             if let Err(error) = handle.send(command) {
                                 app.notify(error);
@@ -287,6 +505,7 @@ fn run(paths: Vec<PathBuf>) -> io::Result<()> {
         Ok(())
     })();
     let _ = muzoryn::gfx::cleanup(&mut io::stdout());
+    let _ = execute!(io::stdout(), DisableBracketedPaste, DisableMouseCapture);
     if std::env::var_os("MUZORYN_NO_OSC").is_none() {
         use std::io::Write;
         let _ = write!(io::stdout(), "\x1b]111\x1b\\");

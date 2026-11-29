@@ -13,8 +13,9 @@ Guía completa de la aplicación. Si es tu primera vez, empieza por **Instalaci�
 |---|---|
 | [Las 12 vistas](vistas.md) | Qué hace cada pantalla |
 | [Atajos de teclado](atajos.md) | Lista completa y cómo cambiarlos |
-| [Biblioteca y listas](biblioteca-y-listas.md) | Carpetas de música, búsqueda, selección múltiple, añadir/quitar carpetas y canciones, importar y exportar |
-| [Radio](radio.md) | Emisoras, favoritas, Radio Browser, importar y exportar emisoras |
+| [Mouse y arrastrar y soltar](mouse.md) | Clic, doble clic, rueda, menú contextual, diálogos y soltar música desde el gestor de archivos |
+| [Biblioteca y listas](biblioteca-y-listas.md) | Carpetas de música (añadir/quitar), búsqueda, selección múltiple, **playlists locales** (pistas, reordenar, quitar), importar y exportar |
+| [Radio](radio.md) | Emisoras, favoritas, **playlists de radio**, Radio Browser, importar y exportar emisoras |
 | [Podcasts](podcasts.md) | Suscripciones, directorio en español, episodios y streaming |
 | [Descargas](descargas.md) | Gestor de descargas, marcado, canal completo, límites |
 
@@ -36,7 +37,6 @@ Guía completa de la aplicación. Si es tu primera vez, empieza por **Instalaci�
 
 ## Material interno del proyecto
 - [`historial/`](historial/) — notas de betas, candidato 7.0.0 y pretests; el informe más reciente es [`INFORME-7.0.1-PRETEST-06.md`](historial/INFORME-7.0.1-PRETEST-06.md).
-- [`revisiones/`](revisiones/) — notas de cada versión 6.9.x-Pro.
+- [`revisiones/`](revisiones/) — notas de cada versión 6.9.x-Pro y de la revisión 7.1.1 (playlists locales).
 - [`pruebas/`](pruebas/) — notas e informes históricos de pruebas.
-- `interfaz.png` — imagen de diseño de referencia de las 12 vistas (creada con el nombre antiguo «Sonora»).
 - `capturas/` — capturas de pantalla usadas en el README.

@@ -5,6 +5,7 @@ pub mod config;
 pub mod core;
 pub mod cover;
 pub mod downloads;
+pub mod dropped;
 pub mod dsp;
 pub mod feeds;
 pub mod gfx;

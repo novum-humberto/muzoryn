@@ -30,6 +30,8 @@ src/library.rs            SQLite, escaneo, favoritos, listas
 src/playlist_io.rs        importar/exportar listas musicales (M3U, M3U8, PLS, TOML, XSPF, HTML)
 src/radio_playlist_io.rs  importar/exportar emisoras (M3U/M3U8, PLS, XSPF, JSON)
 src/lyrics.rs             parser LRC
+src/dropped.rs            rutas soltadas (arrastrar y soltar) → rutas reales
+src/mpris.rs              control MPRIS 2 por D-Bus (característica `mpris`, activa por defecto)
 src/feeds.rs              RSS y descarga de episodios (límites, reintentos, nombres)
 src/downloads.rs          gestor de descargas (cola, límite, progreso)
 src/media.rs              elementos de cola, lector HTTP con redirecciones controladas, ICY
@@ -49,4 +51,4 @@ tests/tui.rs              pruebas de interfaz con TestBackend
 3. Abre un *Pull Request* explicando el cambio.
 
 ## Historial interno
-Las notas de cada entrega están en [`historial/`](historial/) (betas, candidato 7.0.0, pretests 01–06 e informe 7.0.1) y [`revisiones/`](revisiones/) (6.9.x-Pro).
+Las notas de cada entrega están en [`historial/`](historial/) (betas, candidato 7.0.0, pretests 01–06 e informe 7.0.1) y [`revisiones/`](revisiones/) (6.9.x-Pro y revisión 7.1.1 de playlists).

@@ -150,6 +150,123 @@ fn help_is_rendered_as_overlay() {
 }
 
 #[test]
+fn mouse_navigation_hits_all_twelve_views_including_system() {
+    let area = ratatui::layout::Rect::new(0, 0, 140, 40);
+    // En el diseño alto, Sistema ocupa las filas 14, 15 y 16 del interior.
+    for (row, expected) in [
+        (1, View::Inicio),
+        (6, View::Listas),
+        (9, View::Radio),
+        (11, View::Letras),
+        (14, View::Audio),
+        (15, View::Completa),
+        (16, View::Ajustes),
+    ] {
+        assert_eq!(ui::navigation_view_at(area, 5, 4 + row), Some(expected));
+    }
+}
+
+#[test]
+fn mouse_selects_settings_sections() {
+    let area = ratatui::layout::Rect::new(0, 0, 140, 40);
+    assert_eq!(ui::settings_section_at(area, 26, 4), Some(0));
+    assert_eq!(ui::settings_section_at(area, 26, 10), Some(6));
+    assert_eq!(ui::settings_section_at(area, 60, 4), None);
+}
+
+#[test]
+fn mouse_hits_player_controls_where_they_are_drawn() {
+    let app = app();
+    let area = ratatui::layout::Rect::new(0, 0, 140, 40);
+    let row = 35; // alto - 5
+                  // Reproduciendo: el botón central es «❚❚» (4 celdas), no «▶».
+    assert_eq!(
+        ui::controls_action(&app, area, 2, row),
+        Some(Action::Previous)
+    );
+    assert_eq!(
+        ui::controls_action(&app, area, 6, row),
+        Some(Action::Toggle)
+    );
+    assert_eq!(ui::controls_action(&app, area, 10, row), Some(Action::Next));
+    assert_eq!(ui::controls_action(&app, area, 13, row), None);
+    assert_eq!(
+        ui::controls_action(&app, area, 20, row),
+        Some(Action::Shuffle)
+    );
+    assert_eq!(
+        ui::controls_action(&app, area, 30, row),
+        Some(Action::Repeat)
+    );
+    assert_eq!(ui::controls_action(&app, area, 60, row), None);
+    assert_eq!(ui::controls_action(&app, area, 6, row - 1), None);
+}
+
+#[test]
+fn mouse_selects_album_tabs_by_their_text() {
+    let mut app = app();
+    let content = ratatui::layout::Rect::new(24, 3, 116, 29);
+    app.set_view(View::Albumes);
+    draw(&mut app, 140, 40);
+    // «Álbumes» ocupa 25..34 y «Artistas» 35..45: no se reparten el ancho a partes iguales.
+    assert!(app.mouse_select(36, 3, content));
+    assert_eq!(app.album_tab, 1);
+    assert!(!app.mouse_select(100, 3, content));
+    assert_eq!(app.album_tab, 1);
+}
+
+#[test]
+fn mouse_selects_equalizer_band_under_pointer() {
+    let mut app = app();
+    let content = ratatui::layout::Rect::new(24, 3, 116, 29);
+    app.set_view(View::Audio);
+    draw(&mut app, 140, 40);
+    // Bandas de 7 celdas desde la columna 31 (tras el margen con la escala en dB).
+    assert!(app.mouse_select(31 + 7 * 3 + 2, 10, content));
+    assert_eq!(app.eq_sel, 3);
+    assert!(!app.mouse_select(26, 10, content));
+}
+
+#[test]
+fn mouse_ignores_search_group_headers() {
+    let mut app = app();
+    let content = ratatui::layout::Rect::new(24, 3, 116, 29);
+    app.action(Action::View3);
+    for c in "pink floyd".chars() {
+        press(&mut app, c);
+    }
+    app.handle_text(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    draw(&mut app, 140, 40);
+    assert!(!app.mouse_select(30, 7, content)); // «Canciones (2)»
+    assert!(app.mouse_select(30, 8, content)); // primera canción
+}
+
+#[test]
+fn dropped_music_goes_to_queue_and_playlist() {
+    let dir = std::env::temp_dir().join(format!("muzoryn-drop-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("suelta uno.mp3"), b"x").unwrap();
+    std::fs::write(dir.join("notas.txt"), b"x").unwrap();
+
+    let mut app = app();
+    app.action(Action::View4); // Cola
+    let paths = muzoryn::dropped::parse_paths(&dir.display().to_string());
+    match app.drop_paths(paths.clone()).as_slice() {
+        [Command::EnqueueMany(items)] => assert_eq!(items.len(), 1),
+        other => panic!("comando inesperado: {other:?}"),
+    }
+
+    // En Listas, con Favoritas elegida, no se añade nada y se avisa.
+    app.action(Action::View6);
+    assert!(app.drop_paths(paths).is_empty());
+    // Una ruta inexistente se rechaza sin comandos.
+    app.action(Action::View4);
+    assert!(app.drop_paths(Vec::new()).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn number_keys_switch_views() {
     let mut app = app();
     app.action(Action::View5);
@@ -423,6 +540,19 @@ fn library_folder_tree_navigates_and_enqueues() {
     a.action(Action::SeekBackward); // plegada/sin hijos → sube a Jazz
     assert_eq!(a.folders[a.folder_cur.index].name, "Jazz");
     assert_eq!(a.lib_rows.len(), 3);
+    // X pide confirmación; Esc la cancela y no cambia nada.
+    a.action(Action::RemoveFolder);
+    assert_eq!(a.folder_confirm.as_ref().map(|c| c.count), Some(3));
+    assert!(draw(&mut a, 120, 34).contains("NO se borran"));
+    a.action(Action::Cancel);
+    assert!(a.folder_confirm.is_none());
+    assert_eq!(a.tracks.len(), 4);
+    // X otra vez + Enter: la carpeta sale de la biblioteca (queda excluida, sin tocar el disco).
+    a.action(Action::RemoveFolder);
+    a.action(Action::Play);
+    assert!(a.folder_confirm.is_none());
+    assert_eq!(a.settings.excluded_dirs, vec![PathBuf::from("/m/Jazz")]);
+    assert_eq!(a.tracks.len(), 1);
 }
 
 #[test]
@@ -439,11 +569,36 @@ fn station_favorites_and_sections() {
     assert!(app.radio_visible().is_empty());
     assert!(draw(&mut app, 120, 34).contains("Aún no hay favoritas"));
     app.action(Action::FocusNext); // Recientes
+    app.action(Action::FocusNext); // Playlists de radio (nueva sección)
+    assert_eq!(app.radio_filter, muzoryn::app::RadioFilter::Playlists);
+    assert!(!app.radio_browser_mode);
     app.action(Action::FocusNext); // Explorar Radio Browser
     assert!(app.radio_browser_mode);
-    app.action(Action::FocusNext); // vuelve a Mis emisoras
+    app.action(Action::FocusNext); // vuelve a Todas las emisoras
     assert!(!app.radio_browser_mode);
     assert_eq!(app.radio_visible().len(), app.settings.stations.len());
+}
+
+#[test]
+fn radio_arrows_move_between_sections_both_ways() {
+    let mut app = app();
+    app.action(Action::View7);
+    assert_eq!(app.radio_filter, muzoryn::app::RadioFilter::All);
+    app.action(Action::SeekForward);
+    assert_eq!(app.radio_filter, muzoryn::app::RadioFilter::Favs);
+    app.action(Action::SeekForward);
+    app.action(Action::SeekForward);
+    assert_eq!(app.radio_filter, muzoryn::app::RadioFilter::Playlists);
+    app.action(Action::SeekForward);
+    assert!(app.radio_browser_mode);
+    app.action(Action::SeekForward);
+    assert!(!app.radio_browser_mode);
+    assert_eq!(app.radio_filter, muzoryn::app::RadioFilter::All);
+    app.action(Action::SeekBackward);
+    assert!(app.radio_browser_mode);
+    app.action(Action::SeekBackward);
+    assert_eq!(app.radio_filter, muzoryn::app::RadioFilter::Playlists);
+    assert!(!app.radio_browser_mode);
 }
 
 #[test]
@@ -800,4 +955,49 @@ fn download_dialog_arrows_toggle_between_parallel_and_queue() {
     assert_eq!(app.dl_choice.as_ref().unwrap().mode, Parallel);
     app.action(Action::Toggle); // otras teclas se ignoran mientras el diálogo está abierto
     assert!(app.dl_choice.is_some());
+}
+
+#[test]
+fn context_menu_opens_inside_screen_and_returns_the_clicked_action() {
+    let mut app = app();
+    let screen = ratatui::layout::Rect::new(0, 0, 100, 30);
+    app.action(Action::View4);
+    app.open_menu(99, 29, screen);
+    let menu = app.menu.as_ref().unwrap();
+    assert!(menu.x + menu.w <= screen.right());
+    assert!(menu.y + menu.rows + 2 <= screen.bottom());
+    assert_eq!(app.menu_take(Some(0)), Some(Action::Play));
+    assert!(app.menu.is_none());
+}
+
+#[test]
+fn context_menu_works_with_keyboard_and_renders_at_minimum_size() {
+    let mut app = app();
+    app.action(Action::View1);
+    app.open_menu(5, 5, ratatui::layout::Rect::new(0, 0, 70, 20));
+    let key = |code| KeyEvent::new(code, KeyModifiers::NONE);
+    assert_eq!(app.menu_key(key(KeyCode::Down)), None);
+    assert_eq!(app.menu.as_ref().unwrap().sel, 1);
+    let mut terminal = Terminal::new(TestBackend::new(70, 20)).unwrap();
+    terminal.draw(|frame| ui::render(frame, &mut app)).unwrap();
+    assert_eq!(app.menu_key(key(KeyCode::Enter)), Some(Action::CycleTheme));
+    assert!(app.menu.is_none());
+    app.open_menu(5, 5, ratatui::layout::Rect::new(0, 0, 70, 20));
+    app.menu_key(key(KeyCode::Esc));
+    assert!(app.menu.is_none());
+}
+
+#[test]
+fn clicking_volume_and_progress_maps_to_targets() {
+    let area = ratatui::layout::Rect::new(0, 0, 100, 30);
+    assert_eq!(ui::volume_target(area, 84, 23), Some(0.1));
+    assert_eq!(ui::volume_target(area, 93, 23), Some(1.0));
+    assert_eq!(ui::volume_target(area, 83, 23), None);
+    assert_eq!(ui::volume_target(area, 84, 22), None);
+    let app = app();
+    let target = ui::progress_seek_target(&app, area, 50, 24).unwrap();
+    assert!(target > Duration::from_secs(110) && target < Duration::from_secs(118));
+    assert_eq!(ui::progress_seek_target(&app, area, 5, 24), None);
+    assert_eq!(ui::progress_seek_target(&app, area, 94, 24), None);
+    assert_eq!(ui::progress_seek_target(&app, area, 50, 23), None);
 }

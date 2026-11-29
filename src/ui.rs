@@ -7,6 +7,7 @@ use crate::{
     config,
     core::{Playback, Repeat, StreamState},
     dsp::{EQ_BANDS, EQ_LABELS, EQ_PRESETS, EQ_RANGE_DB},
+    keys::Action,
     library::Track,
     media::{MediaSource, QueueItem},
     theme::Theme,
@@ -535,13 +536,113 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     if app.dl_choice.is_some() {
         render_dl_choice(frame, app, &t, area);
     }
+    if app.folder_confirm.is_some() {
+        render_folder_confirm(frame, app, &t, area);
+    }
     if app.help {
         render_help(frame, app, &t, area);
     }
     if app.manual {
         render_manual(frame, app, &t, area);
     }
+    render_menu(frame, app, &t, area);
     render_toast(frame, app, &t, area);
+}
+
+/// Menú contextual del clic derecho.
+fn render_menu(frame: &mut Frame, app: &App, t: &Theme, area: Rect) {
+    let Some(m) = app.menu.as_ref() else {
+        return;
+    };
+    let rect = Rect::new(m.x, m.y, m.w, m.rows + 2).intersection(area);
+    frame.render_widget(Clear, rect);
+    let block = panel(t, "Acciones", true);
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let text_w = (inner.width as usize).saturating_sub(2);
+    let lines: Vec<Line<'static>> = m
+        .items
+        .iter()
+        .enumerate()
+        .skip(m.top)
+        .take(m.rows as usize)
+        .map(|(i, action)| {
+            let text = format!(" {:<w$} ", fit(action.label(), text_w), w = text_w);
+            let style = if i == m.sel {
+                Style::default()
+                    .fg(t.bg)
+                    .bg(t.accent)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                fg(t.text)
+            };
+            Line::from(Span::styled(text, style))
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines).style(t.panel), inner);
+}
+
+/// Posición de reproducción (clic en la barra de progreso) o `None` si no es una pista con duración.
+/// `area` es la terminal completa; la barra está en la fila `alto - 6`.
+pub fn progress_seek_target(app: &App, area: Rect, x: u16, y: u16) -> Option<Duration> {
+    if y != area.bottom().checked_sub(6)? {
+        return None;
+    }
+    let s = &app.snapshot;
+    let live = s.current_item().map(|i| i.live).unwrap_or(false);
+    let dur = s.duration.filter(|d| !live && !d.is_zero())?;
+    let width = area.width.saturating_sub(2) as usize;
+    let left = mmss(s.position).len();
+    let bar = width.saturating_sub(left + mmss(dur).len() + 2).max(4);
+    let start = area.x as usize + 1 + left + 1;
+    let col = (x as usize).checked_sub(start)?;
+    if col >= bar {
+        return None;
+    }
+    Some(dur.mul_f64((col as f64 + 0.5) / bar as f64))
+}
+
+/// Botón de la fila de controles del reproductor (fila `alto - 5`) bajo el puntero.
+/// Las posiciones salen de `controls_line`, la misma línea que se dibuja, así que nunca se
+/// desfasan (el ancho del botón ▶/❚❚ cambia según el estado). `area` es la terminal completa.
+pub fn controls_action(app: &App, area: Rect, x: u16, y: u16) -> Option<Action> {
+    if y != area.bottom().checked_sub(5)? {
+        return None;
+    }
+    let line = controls_line(&app.theme, app);
+    // Un elemento por cada `Span` de `controls_line`; `None` = separador sin acción.
+    let actions = [
+        Some(Action::Previous),
+        Some(Action::Toggle),
+        Some(Action::Next),
+        None,
+        Some(Action::Shuffle),
+        Some(Action::Repeat),
+    ];
+    // El contenido del panel empieza tras el borde izquierdo.
+    let mut start = area.x as usize + 1;
+    for (span, action) in line.spans.iter().zip(actions) {
+        let width = span.content.chars().count();
+        if (x as usize) >= start && (x as usize) < start + width {
+            return action;
+        }
+        start += width;
+    }
+    None
+}
+
+/// Volumen objetivo (0.0..=1.0) al hacer clic en el indicador de volumen (fila `alto - 7`).
+pub fn volume_target(area: Rect, x: u16, y: u16) -> Option<f32> {
+    if y != area.bottom().checked_sub(7)? {
+        return None;
+    }
+    // "♪ " + 10 barras + " 100%": 17 celdas alineadas a la derecha del panel.
+    let end = area.right().saturating_sub(1);
+    let bars_start = end.checked_sub(17)?.saturating_add(2);
+    if x < bars_start || x >= bars_start + 10 {
+        return None;
+    }
+    Some(((x - bars_start + 1) as f32 / 10.0).clamp(0.0, 1.0))
 }
 
 /// Barra de texto `███░░░ 42%` de `width` celdas en total (0.0..=1.0 o indeterminada si `None`).
@@ -748,6 +849,49 @@ fn render_downloads(frame: &mut Frame, app: &App, t: &Theme, area: Rect) {
         lines.push(Line::from(bar));
     }
     frame.render_widget(Paragraph::new(lines).style(t.panel), list);
+}
+
+/// Rectángulos del cartel de confirmación de quitar carpeta: (cartel, botón Quitar, botón Cancelar).
+pub fn folder_confirm_layout(area: Rect) -> (Rect, Rect, Rect) {
+    let dialog = centered(area.width.min(64), 9, area);
+    let row = dialog.y.saturating_add(6);
+    let accept = Rect::new(dialog.x.saturating_add(3), row, 10, 1);
+    let cancel = Rect::new(dialog.x.saturating_add(15), row, 12, 1);
+    (dialog, accept, cancel)
+}
+
+/// Cartel «¿Quitar carpeta de la biblioteca?»: Enter o X confirman; Esc cancela; admite mouse.
+fn render_folder_confirm(frame: &mut Frame, app: &App, t: &Theme, area: Rect) {
+    let Some(confirm) = app.folder_confirm.as_ref() else {
+        return;
+    };
+    let (rect, accept, cancel) = folder_confirm_layout(area);
+    frame.render_widget(Clear, rect);
+    let block = panel(t, "Quitar carpeta de la biblioteca", true)
+        .title_bottom(hints(t, &[("Enter/X", "quitar"), ("Esc", "cancelar")]));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let width = inner.width as usize;
+    let lines: Vec<Line<'static>> = vec![
+        Line::from(Span::styled(
+            fit(&format!(" \u{f07b} {}", confirm.name), width),
+            bold(fg(t.text)),
+        )),
+        Line::from(Span::styled(
+            fit(
+                &format!(" {} canciones se quitarán de la biblioteca", confirm.count),
+                width,
+            ),
+            fg(t.text),
+        )),
+        Line::from(Span::styled(
+            fit(" Los archivos NO se borran del disco", width),
+            t.muted,
+        )),
+    ];
+    frame.render_widget(Paragraph::new(lines).style(t.panel), inner);
+    frame.render_widget(Paragraph::new("[ Quitar ]").style(t.cursor), accept);
+    frame.render_widget(Paragraph::new("[ Cancelar ]").style(fg(t.text)), cancel);
 }
 
 /// Diálogo de descarga de varios episodios: en paralelo (hasta 8 a la vez) o en cola (de uno en uno).
@@ -1149,6 +1293,10 @@ fn render_input_popup(frame: &mut Frame, app: &App, t: &Theme, area: Rect) {
             "Buscar podcasts en español: nombre o tema, p. ej. historia de México"
         }
         InputMode::NewList => "Nueva lista: escribe el nombre y pulsa Enter",
+        InputMode::NewRadioPlaylist => "Nueva playlist de radio: escribe el nombre y pulsa Enter",
+        InputMode::RadioAddToPlaylist => {
+            "Añadir emisora a playlist: escribe el nombre existente o uno nuevo"
+        }
         InputMode::RenameList => "Renombrar lista: escribe el nombre y pulsa Enter",
         InputMode::ImportM3u => "Importar playlist: selecciona el archivo en el navegador",
         InputMode::ExportList => "Exportar lista: escribe el nombre del archivo (sin extensión)",
@@ -1241,7 +1389,7 @@ fn render_directory_picker(frame: &mut Frame, app: &App, t: &Theme, area: Rect) 
                 ("↑↓", "mover"),
                 ("Enter", "entrar"),
                 ("s", "añadir carpeta actual"),
-                ("x", "quitar carpeta seleccionada o actual de biblioteca"),
+                ("x", "quitar carpeta de la biblioteca (no del disco)"),
                 ("Backspace", "subir"),
                 ("Esc", "cerrar"),
             ],
@@ -1345,9 +1493,9 @@ fn render_help(frame: &mut Frame, app: &App, t: &Theme, area: Rect) {
 
 fn render_manual(frame: &mut Frame, app: &App, t: &Theme, area: Rect) {
     let pages: [&str; 4] = [
-        "MUZORYN · MANUAL DE USUARIO\n\nReproductor musical para terminal con biblioteca local, listas, radio, podcasts, letras y ecualizador.\n\nNAVEGACIÓN\n1 Inicio · 2 Biblioteca · 3 Búsqueda · 4 Cola · 5 Álbumes/artistas · 6 Listas\n7 Radio · 8 Podcasts · 9 Letras · 0 Audio/EQ · v Vista completa · , Ajustes\n\nUsa ↑/↓ para seleccionar, Enter para abrir/reproducir, Tab para cambiar panel.\n\nLISTAS VARIADAS\nEn Listas (6) elige la lista; marca pistas, carpetas o álbumes con m desde Biblioteca, Álbumes, Búsqueda o Cola; pulsa l para añadir todo. M quita las marcas.",
-        "REPRODUCCIÓN Y BIBLIOTECA\n\nEspacio: pausa/reanuda · n/p: siguiente/anterior · ←/→: buscar ±5 s\n=/−: volumen · z: aleatorio · o: repetir · c: crossfade · g: ReplayGain\ne: preset del ecualizador · t: activar/desactivar EQ · f: favorito\n\nBiblioteca: escanea las carpetas definidas en settings.toml (music_dirs).\nListas: Ctrl+N crea · F2 renombra · i importa playlist · Ctrl+E exporta (nombre y extensión) · Acciones: añadir/quitar carpeta o canción.\nEl importador admite M3U/M3U8, PLS, XSPF, TOML y HTML.",
-        "RADIO, PODCASTS Y TEMAS\n\nRadio: Enter reproduce; a añade URL HTTP/HTTPS; x elimina. Tab abre Radio Browser; / busca por nombre o combina filtros: genre:jazz country:japón (también language:). El país admite nombre en español o código (US, JP). Enter en un resultado lo reproduce y lo añade a Mis emisoras.\nPodcasts: en Mis podcasts, Enter carga episodios y Tab alterna entre la lista de canales y sus capítulos; así puedes volver al canal y elegir otro tantas veces como quieras. Ctrl+B abre el directorio; ←/→ alterna Populares y Categorías; / busca; Enter suscribe y abre; Esc vuelve a Mis podcasts. a añade un feed RSS; d descarga el episodio; m marca varios episodios y d los descarga juntos; D descarga el canal completo; Ctrl+D o F3 abre descargas. En la ventana de descargas, ←/→ ajusta el máximo paralelo de 1 a 8.\nLetras: lee archivos .lrc junto a la canción; ajusta desfase con ←/→.\n\nTemas: abre Ajustes → Temas, navega con ↑/↓ y pulsa Enter para aplicar directamente.\nT también avanza al siguiente tema.",
+        "MUZORYN · MANUAL DE USUARIO\n\nReproductor musical para terminal con biblioteca local, listas, radio, podcasts, letras y ecualizador.\n\nNAVEGACIÓN\n1 Inicio · 2 Biblioteca · 3 Búsqueda · 4 Cola · 5 Álbumes/artistas · 6 Listas\n7 Radio · 8 Podcasts · 9 Letras · 0 Audio/EQ · v Vista completa · , Ajustes\n\nUsa ↑/↓ para seleccionar, Enter para abrir/reproducir, Tab para cambiar panel.\n\nLISTAS VARIADAS\nEn Listas (6), usa Tab para alternar entre playlists, pistas y acciones. En el contenido: Enter reproduce solo la pista seleccionada; x la quita sin borrar el archivo; Alt+↑/Alt+↓ cambia su posición. En Acciones puedes agregar pistas o carpetas.",
+        "REPRODUCCIÓN Y BIBLIOTECA\n\nEspacio: pausa/reanuda · n/p: siguiente/anterior · ←/→: buscar ±5 s\n=/−: volumen · z: aleatorio · o: repetir · c: crossfade · g: ReplayGain\ne: preset del ecualizador · t: activar/desactivar EQ · f: favorito\n\nBiblioteca: escanea las carpetas definidas en settings.toml (music_dirs).\nListas: Ctrl+N crea · F2 renombra · i importa playlist · Ctrl+E exporta. Tab cambia entre playlists, contenido y acciones. En el contenido: Enter reproduce una pista de forma aislada, x la quita de la lista y Alt+↑/Alt+↓ la reordena. Acciones permite agregar/quitar canciones o carpetas.\nEl importador admite M3U/M3U8, PLS, XSPF, TOML y HTML.",
+        "RADIO, PODCASTS Y TEMAS\n\nRadio: Tab o ←/→ recorren (adelante y atrás) Todas, Favoritas, Recientes, Playlists y Radio Browser. Ctrl+N crea una playlist; i importa una lista como playlist independiente; Enter abre una playlist y reproduce la emisora seleccionada; Esc vuelve al índice; x quita una emisora o elimina una playlist (confirmación doble); l añade la emisora seleccionada a una playlist existente o crea una nueva. Ctrl+E exporta la playlist abierta. En Radio Browser, / busca por nombre o combina filtros: genre:jazz country:japón (también language:). El país admite nombre en español o código (US, JP). Enter reproduce y añade a Todas.\nPodcasts: en Mis podcasts, Enter carga episodios y Tab alterna entre la lista de canales y sus capítulos; así puedes volver al canal y elegir otro tantas veces como quieras. Ctrl+B abre el directorio; ←/→ alterna Populares y Categorías; / busca; Enter suscribe y abre; Esc vuelve a Mis podcasts. a añade un feed RSS; d descarga el episodio; m marca varios episodios y d los descarga juntos; D descarga el canal completo; Ctrl+D o F3 abre descargas. En la ventana de descargas, ←/→ ajusta el máximo paralelo de 1 a 8.\nLetras: lee archivos .lrc junto a la canción; ajusta desfase con ←/→.\n\nTemas: abre Ajustes → Temas, navega con ↑/↓ y pulsa Enter para aplicar directamente.\nT también avanza al siguiente tema.",
         "COMANDOS DE TERMINAL\n\nmuzoryn [rutas...]       Abrir la app y opcionalmente reproducir archivos\nmuzoryn --help | -h      Mostrar ayuda breve y opciones\nmuzoryn --man            Mostrar este manual completo en terminal\nmuzoryn --version        Mostrar versión\nmuzoryn --daemon         Iniciar daemon de audio sin interfaz\nmuzoryn ctl <orden>      Control remoto: toggle, next, prev, stop, vol+, vol-,\n                         shuffle, repeat, forward, back, quit, status\n\nH abre este manual · ? muestra los atajos originales · Esc cierra.",
     ];
     let rect = centered(
@@ -1565,6 +1713,7 @@ fn view_biblioteca(frame: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             ("Enter", "abrir"),
             ("a", "cola"),
             ("m", "marcar"),
+            ("X", "quitar"),
             ("Tab", "panel"),
         ],
     ));
@@ -1923,17 +2072,22 @@ fn view_albumes(frame: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
 // ---------- 6. Listas ----------
 
 fn view_listas(frame: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
-    let cols = Layout::horizontal([Constraint::Percentage(36), Constraint::Min(30)]).split(area);
-    let focus = app.focus;
-    let block =
-        panel(t, &format!("Mis listas · {}", app.list_len()), focus == 0).title_bottom(hints(
-            t,
-            &[
-                ("Enter", "reproducir"),
-                ("Ctrl+N", "nueva"),
-                ("x", "eliminar"),
-            ],
-        ));
+    let cols = Layout::horizontal([
+        Constraint::Percentage(28),
+        Constraint::Percentage(48),
+        Constraint::Min(20),
+    ])
+    .split(area);
+
+    let block = panel(
+        t,
+        &format!("Playlists · {}", app.list_len()),
+        app.focus == 0,
+    )
+    .title_bottom(hints(
+        t,
+        &[("Enter", "abrir"), ("Ctrl+N", "nueva"), ("Tab", "panel")],
+    ));
     let inner = block.inner(cols[0]);
     frame.render_widget(block, cols[0]);
     let width = inner.width.saturating_sub(2) as usize;
@@ -1959,17 +2113,53 @@ fn view_listas(frame: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             ]))
         })
         .collect();
-    render_list(frame, t, inner, items, &mut app.list_cur, focus == 0);
+    render_list(frame, t, inner, items, &mut app.list_cur, app.focus == 0);
 
-    let right = Layout::vertical([
-        Constraint::Length(LIST_MENU.len() as u16 + 2),
-        Constraint::Min(4),
-    ])
-    .split(cols[1]);
-    let mblock = panel(t, "Acciones", focus == 1)
+    let title = format!("{} · {} pistas", app.list_name(), app.list_tracks.len());
+    let block = panel(t, &title, app.focus == 1).title_bottom(hints(
+        t,
+        &[
+            ("Enter", "reproducir pista"),
+            ("x", "quitar"),
+            ("Alt+↑/↓", "ordenar"),
+        ],
+    ));
+    let inner = block.inner(cols[1]);
+    frame.render_widget(block, cols[1]);
+    if app.list_tracks.is_empty() {
+        frame.render_widget(Paragraph::new(Span::styled("Lista vacía. Selecciona una playlist y agrega pistas desde Biblioteca, Búsqueda o el panel Acciones.", t.muted)).style(t.panel).wrap(Wrap { trim: true }), inner);
+    } else {
+        let items: Vec<ListItem<'static>> = app
+            .list_tracks
+            .iter()
+            .enumerate()
+            .map(|(n, i)| {
+                let tr = &app.tracks[*i];
+                let (left, right) = two_col(
+                    &format!("{:>2}. {} — {}", n + 1, tr.title, tr.artist),
+                    &secs_label(tr.duration),
+                    inner.width.saturating_sub(2) as usize,
+                );
+                ListItem::new(Line::from(vec![
+                    Span::raw(left),
+                    Span::styled(format!(" {right}"), t.muted),
+                ]))
+            })
+            .collect();
+        render_list(
+            frame,
+            t,
+            inner,
+            items,
+            &mut app.list_track_cur,
+            app.focus == 1,
+        );
+    }
+
+    let block = panel(t, "Acciones", app.focus == 2)
         .title_bottom(hints(t, &[("Tab", "panel"), ("Enter", "ejecutar")]));
-    let minner = mblock.inner(right[0]);
-    frame.render_widget(mblock, right[0]);
+    let inner = block.inner(cols[2]);
+    frame.render_widget(block, cols[2]);
     let icons = ["+", "✎", "✕", "⇩", "⇧", "⊕", "⊖"];
     let items: Vec<ListItem<'static>> = LIST_MENU
         .iter()
@@ -1981,52 +2171,7 @@ fn view_listas(frame: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             ]))
         })
         .collect();
-    render_list(frame, t, minner, items, &mut app.menu_cur, focus == 1);
-
-    let title = format!("{} · {} pistas", app.list_name(), app.list_tracks.len());
-    let block = panel(t, &title, false).title_bottom(hints(
-        t,
-        &[
-            ("Ctrl+E", "exportar"),
-            ("i", "importar"),
-            ("l", "añadir pista aquí"),
-            ("Acciones", "añadir/quitar carpeta"),
-        ],
-    ));
-    let inner = block.inner(right[1]);
-    frame.render_widget(block, right[1]);
-    if app.list_tracks.is_empty() {
-        frame.render_widget(
-            Paragraph::new(Span::styled(
-                "Lista vacía. En Biblioteca o Búsqueda pulsa l (o f para favoritas).",
-                t.muted,
-            ))
-            .style(t.panel)
-            .wrap(Wrap { trim: true }),
-            inner,
-        );
-        return;
-    }
-    let width = inner.width as usize;
-    let lines: Vec<Line<'static>> = app
-        .list_tracks
-        .iter()
-        .take(inner.height as usize)
-        .enumerate()
-        .map(|(n, i)| {
-            let tr = &app.tracks[*i];
-            let (left, right) = two_col(
-                &format!("{:>2}. {} — {}", n + 1, tr.title, tr.artist),
-                &secs_label(tr.duration),
-                width,
-            );
-            Line::from(vec![
-                Span::raw(left),
-                Span::styled(format!(" {right}"), t.muted),
-            ])
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(lines).style(t.panel), inner);
+    render_list(frame, t, inner, items, &mut app.menu_cur, app.focus == 2);
 }
 
 // ---------- 7. Radio ----------
@@ -2036,9 +2181,10 @@ fn radio_chips(t: &Theme, app: &App) -> Vec<Span<'static>> {
     let filter = app.radio_filter;
     let mut spans = Vec::new();
     for (label, on) in [
-        ("Mis emisoras", !browser && filter == RadioFilter::All),
+        ("Todas", !browser && filter == RadioFilter::All),
         ("Favoritas ★", !browser && filter == RadioFilter::Favs),
         ("Recientes", !browser && filter == RadioFilter::Recent),
+        ("Playlists", !browser && filter == RadioFilter::Playlists),
         ("Explorar Radio Browser", browser),
     ] {
         spans.push(chip(t, label, on));
@@ -2136,7 +2282,7 @@ fn view_radio(frame: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
         let status = if app.radio_results.is_empty() {
             "/ busca por nombre o combina filtros: genre:jazz country:japón (también language:). Ctrl+E exporta la lista de resultados.".to_string()
         } else {
-            "Enter reproduce y guarda · f favorita ★ · i importar · Ctrl+E exportar resultados. Tab cambia de sección.".to_string()
+            "Enter reproduce y guarda en Todas · l añade a playlist · f favorita ★ · i importar · Ctrl+E exportar. Tab cambia de sección.".to_string()
         };
         frame.render_widget(
             Paragraph::new(Span::styled(status, t.muted)).alignment(Alignment::Center),
@@ -2148,14 +2294,19 @@ fn view_radio(frame: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
     let mut chips = vec![Span::raw(" ")];
     chips.extend(radio_chips(t, app));
     chips.push(Span::styled(
-        "  i importar · Ctrl+E exportar · Tab cambiar",
+        "  Ctrl+N crear · i importar · Ctrl+E exportar · Tab cambiar",
         t.muted,
     ));
     frame.render_widget(Paragraph::new(Line::from(chips)).style(t.base), top[0]);
     let parts = Layout::vertical([Constraint::Min(5), Constraint::Length(11)]).split(top[1]);
+    let playlist_title = app
+        .selected_radio_playlist
+        .and_then(|i| app.settings.radio_playlists.get(i))
+        .map(|p| p.name.as_str())
+        .unwrap_or("Playlist de radio");
     let (title, empty) = match app.radio_filter {
         RadioFilter::All => (
-            "Radio en directo",
+            "Todas las emisoras",
             "Aún no hay emisoras: pulsa a para añadir una URL o Tab para explorar Radio Browser.",
         ),
         RadioFilter::Favs => (
@@ -2166,32 +2317,74 @@ fn view_radio(frame: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             "Escuchadas recientemente",
             "Todavía no has escuchado ninguna emisora.",
         ),
+        RadioFilter::Playlists => (
+            playlist_title,
+            "Esta playlist todavía no contiene emisoras.",
+        ),
     };
-    let block = panel(t, title, true).title_bottom(hints(
-        t,
-        &[
-            ("↑↓", "seleccionar"),
-            ("Enter", "reproducir"),
-            ("f", "favorita"),
-            ("a", "añadir"),
-            ("x", "quitar"),
-            ("s", "detener"),
-        ],
-    ));
+    let radio_hints: Vec<(&str, &str)> =
+        if app.radio_filter == RadioFilter::Playlists && app.selected_radio_playlist.is_none() {
+            vec![
+                ("↑↓", "seleccionar"),
+                ("Enter", "abrir"),
+                ("Ctrl+N", "crear"),
+                ("i", "importar"),
+                ("x", "eliminar lista"),
+            ]
+        } else {
+            vec![
+                ("↑↓", "seleccionar"),
+                ("Enter", "reproducir"),
+                ("f", "favorita"),
+                ("l", "añadir a playlist"),
+                ("x", "quitar"),
+                ("s", "detener"),
+            ]
+        };
+    let block = panel(t, title, true).title_bottom(hints(t, &radio_hints));
     let inner = block.inner(parts[0]);
     frame.render_widget(block, parts[0]);
+    if app.radio_filter == RadioFilter::Playlists && app.selected_radio_playlist.is_none() {
+        let items: Vec<ListItem<'static>> = app
+            .settings
+            .radio_playlists
+            .iter()
+            .map(|p| {
+                ListItem::new(Line::from(vec![
+                    Span::styled("♫ ", fg(t.accent)),
+                    Span::styled(p.name.clone(), bold(fg(t.text))),
+                    Span::styled(format!("  ·  {} emisoras", p.stations.len()), t.muted),
+                ]))
+            })
+            .collect();
+        if items.is_empty() {
+            frame.render_widget(Paragraph::new(Span::styled("No hay playlists de radio. Ctrl+N crea una o i importa un archivo M3U/PLS/XSPF.", t.muted)).wrap(Wrap { trim: true }).style(t.panel), inner);
+        } else {
+            render_list(frame, t, inner, items, &mut app.radio_playlist_cur, true);
+        }
+        return;
+    }
     let width = inner.width.saturating_sub(2) as usize;
     let tick = app.tick;
     let playing = app.playing();
-    let visible = app.radio_visible();
+    let visible: Vec<&crate::config::Station> = if app.radio_filter == RadioFilter::Playlists {
+        app.selected_radio_playlist
+            .and_then(|i| app.settings.radio_playlists.get(i))
+            .map(|p| p.stations.iter().collect())
+            .unwrap_or_default()
+    } else {
+        app.radio_visible()
+            .iter()
+            .filter_map(|i| app.settings.stations.get(*i))
+            .collect()
+    };
     let items: Vec<ListItem<'static>> = visible
         .iter()
-        .filter_map(|i| app.settings.stations.get(*i))
         .map(|st| {
             let active = app
                 .snapshot
                 .current_item()
-                .map(|c| c.media == MediaSource::Url(st.url.clone()))
+                .map(|c| matches!(&c.media, MediaSource::Url(u) if *u == st.url))
                 .unwrap_or(false);
             let bars = if active && playing {
                 if tick % 8 < 4 {
@@ -3280,4 +3473,82 @@ fn view_ajustes(frame: &mut Frame, app: &mut App, t: &Theme, area: Rect) {
             .wrap(Wrap { trim: false }),
         inner,
     );
+}
+
+/// Devuelve la sección de Ajustes situada bajo el puntero del mouse.
+/// La geometría replica las mismas divisiones usadas por `view_ajustes`.
+pub fn settings_section_at(area: Rect, x: u16, y: u16) -> Option<usize> {
+    if area.width < 70 || area.height < 20 {
+        return None;
+    }
+    let rows = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Min(8),
+        Constraint::Length(5),
+        Constraint::Length(3),
+    ])
+    .split(area);
+    let body = rows[1];
+    let content = if area.width >= 100 {
+        Layout::horizontal([Constraint::Length(24), Constraint::Min(40)]).split(body)[1]
+    } else {
+        body
+    };
+    let settings =
+        Layout::horizontal([Constraint::Length(26), Constraint::Min(30)]).split(content)[0];
+    let list_top = settings.y.saturating_add(1);
+    if x < settings.x.saturating_add(1)
+        || x >= settings.x.saturating_add(settings.width).saturating_sub(1)
+        || y < list_top
+        || y >= settings.y.saturating_add(settings.height).saturating_sub(1)
+    {
+        return None;
+    }
+    let index = (y - list_top) as usize;
+    (index < crate::app::SETTINGS_SECTIONS.len()).then_some(index)
+}
+
+/// Devuelve la vista asociada a un clic dentro de la barra lateral.
+/// En terminales estrechos no existe barra lateral y no se captura navegación.
+pub fn navigation_view_at(area: Rect, x: u16, y: u16) -> Option<View> {
+    if area.width < 100 || area.height < 20 {
+        return None;
+    }
+    let rows = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Min(8),
+        Constraint::Length(5),
+        Constraint::Length(3),
+    ])
+    .split(area);
+    let sidebar =
+        Layout::horizontal([Constraint::Length(24), Constraint::Min(40)]).split(rows[1])[0];
+    let inner = Rect::new(
+        sidebar.x.saturating_add(1),
+        sidebar.y.saturating_add(1),
+        sidebar.width.saturating_sub(2),
+        sidebar.height.saturating_sub(2),
+    );
+    if x < inner.x
+        || x >= inner.x.saturating_add(inner.width)
+        || y < inner.y
+        || y >= inner.y.saturating_add(inner.height)
+    {
+        return None;
+    }
+
+    // En paneles altos se dibujan encabezados y separadores; en paneles
+    // compactos se dibujan las 12 vistas en filas consecutivas.
+    let row = (y - inner.y) as usize;
+    let index = if inner.height as usize >= 22 {
+        match row {
+            1..=6 => row - 1,
+            9..=11 => row - 3,
+            14..=16 => row - 5,
+            _ => return None,
+        }
+    } else {
+        row
+    };
+    View::ALL.get(index).copied()
 }

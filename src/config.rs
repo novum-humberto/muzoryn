@@ -105,6 +105,15 @@ impl Station {
     }
 }
 
+/// Playlist independiente de emisoras de radio. Las emisoras pertenecen a esta lista
+/// y no se mezclan automáticamente con la colección principal.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RadioPlaylist {
+    pub name: String,
+    pub stations: Vec<Station>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PodcastFeed {
     pub name: String,
@@ -143,10 +152,16 @@ pub struct Settings {
     pub last_view: usize,
     pub last_focus: usize,
     pub music_dirs: Vec<PathBuf>,
+    /// Subcarpetas de `music_dirs` que el usuario quitó de la biblioteca (siguen en el disco).
+    #[serde(default)]
+    pub excluded_dirs: Vec<PathBuf>,
     pub eq: Vec<f32>,
     /// URLs de las últimas emisoras escuchadas, la más reciente primero (máx. 10).
     pub recent_stations: Vec<String>,
     pub stations: Vec<Station>,
+    /// Listas independientes importadas o creadas por el usuario.
+    #[serde(default)]
+    pub radio_playlists: Vec<RadioPlaylist>,
     pub podcasts: Vec<PodcastFeed>,
     pub hooks: Vec<Hook>,
     /// Aviso sobre los hooks (desactivados o ignorados); no se guarda en el archivo.
@@ -172,6 +187,7 @@ impl Default for Settings {
             last_view: 0,
             last_focus: 0,
             music_dirs: vec![home().join("Music")],
+            excluded_dirs: Vec::new(),
             eq: vec![0.0; 10],
             recent_stations: Vec::new(),
             stations: vec![
@@ -197,6 +213,7 @@ impl Default for Settings {
                     128,
                 ),
             ],
+            radio_playlists: Vec::new(),
             podcasts: vec![
                 PodcastFeed {
                     name: "NPR Up First".into(),
@@ -465,7 +482,27 @@ mod radio_tests {
         let old: Settings =
             toml::from_str("[[stations]]\nname = \"A\"\nurl = \"https://a.test/s\"\n").unwrap();
         assert!(!old.stations[0].fav && old.recent_stations.is_empty() && old.radio_click_count);
+        assert!(old.radio_playlists.is_empty());
         assert_eq!(old.podcast_country, "mx");
+    }
+
+    #[test]
+    fn radio_playlists_are_persisted_independently_from_main_stations() {
+        let mut settings = Settings::default();
+        let main_count = settings.stations.len();
+        settings.radio_playlists.push(RadioPlaylist {
+            name: "Jazz".into(),
+            stations: vec![Station::new("Jazz FM", "https://jazz.test/live", 128)],
+        });
+        assert_eq!(settings.stations.len(), main_count);
+        let back: Settings = toml::from_str(&toml::to_string_pretty(&settings).unwrap()).unwrap();
+        assert_eq!(back.radio_playlists.len(), 1);
+        assert_eq!(back.radio_playlists[0].name, "Jazz");
+        assert_eq!(
+            back.radio_playlists[0].stations[0].url,
+            "https://jazz.test/live"
+        );
+        assert_eq!(back.stations.len(), main_count);
     }
 
     #[test]

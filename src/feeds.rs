@@ -349,7 +349,7 @@ fn download_agent(limits: &DownloadLimits) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(limits.connect)
         .timeout_read(limits.read)
-        .user_agent("muzoryn/7.0.1")
+        .user_agent("muzoryn/7.1.0")
         .redirects(0) // las redirecciones las sigue `get_checked`
         .build()
 }

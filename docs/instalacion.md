@@ -7,7 +7,7 @@ MUZORYN se compila desde el código fuente. El instalador automático lo hace po
 ## Opción A · Instalador automático (recomendado)
 
 ```bash
-git clone https://github.com/TU-USUARIO/muzoryn.git
+git clone https://github.com/novum-humberto/muzoryn.git
 cd muzoryn
 chmod +x install.sh uninstall.sh   # solo si hace falta
 ./install.sh
@@ -62,7 +62,7 @@ mkdir -p ~/.local/share/muzoryn/themes && cp themes/*.toml ~/.local/share/muzory
 ## Comprobar
 
 ```bash
-muzoryn --version     # muzoryn 7.0.1
+muzoryn --version     # muzoryn 7.1.0
 ```
 
 Si el comando no se encuentra, añade `~/.local/bin` al `PATH` (ver [solución de problemas](solucion-de-problemas.md)).
@@ -82,7 +82,7 @@ Si ya tienes MUZORYN instalado y quieres pasar a una versión nueva, **tus ajust
 muzoryn ctl quit        # cierra el daemon antiguo (el desinstalador también lo intenta)
 ./uninstall.sh          # SIN --purge
 ./install.sh            # con las mismas opciones que usaste la primera vez
-muzoryn --version       # muzoryn 7.0.1
+muzoryn --version       # muzoryn 7.1.0
 ```
 Es el método más limpio: elimina el programa anterior (binario, iconos, documentación y archivos de la aplicación) antes de instalar el nuevo, y evita que queden dos copias si cambiaste de ubicación.
 

@@ -2,12 +2,42 @@
 
 Formato libre, de lo más reciente a lo más antiguo. Las notas internas de cada entrega están en [`docs/historial/`](docs/historial/) y [`docs/revisiones/`](docs/revisiones/).
 
-## Sin publicar
+## 7.1.0 — mouse, playlists y mejoras de biblioteca
 
-- **Listas · importar:** el explorador vuelve a mostrar los archivos `.pls`; los archivos con codificación no UTF-8 se leen sin abortar; si el archivo no contiene rutas locales se avisa en lugar de crear una lista vacía.
-- **Calidad:** corregidos los dos errores de Clippy en `src/mpris.rs` (import sin uso y `let` sobre valor unitario).
-- **Listas · exportar:** `Ctrl+E` (o *Exportar lista* en Acciones) usa el mismo flujo que Radio: primero pide el nombre del archivo y después la extensión (`m3u`, `m3u8`, `pls`, `toml`, `xspf`, `html`; vacío = todos). Avisa si la lista está vacía y no sobrescribe archivos previos (añade `-2`, `-3`…).
-- **Listas · añadir/quitar contenido:** nuevas acciones *Añadir carpeta/canción* y *Quitar carpeta/canción*. En el explorador, `Enter` entra en carpetas o aplica la acción a una canción; `s` (añadir) / `x` (quitar) la aplican a la carpeta o canción resaltada. Funciona también con «Favoritas».
+### Mouse
+- Soporte de mouse en todas las vistas: clic selecciona (Inicio, Biblioteca, Búsqueda, Cola, Álbumes, Listas, Radio, Podcasts, EQ y secciones de Ajustes), doble clic activa, la rueda mueve la selección y, sobre el reproductor, ajusta el volumen.
+- Clic en el menú lateral, en la barra de progreso (salto), en la barra de volumen y en los botones del reproductor (anterior, pausa, siguiente, aleatorio, repetir).
+- **Clic derecho:** selecciona y abre un menú contextual con las acciones de la vista más las comunes (detener, buscar, descargas, ayuda, manual, cerrar interfaz, salir).
+- Diálogos, selector de carpetas, ayuda, manual, gestor de descargas y confirmaciones aceptan clic y rueda. Ver [docs/mouse.md](docs/mouse.md).
+- El teclado y sus atajos se mantienen; no se modifica el motor de audio, el daemon ni MPRIS.
+
+### Arrastrar y soltar
+- Las rutas soltadas desde el gestor de archivos (escapadas, entre comillas, `file://`, con espacios, varias a la vez) se interpretan según la vista: Biblioteca/Búsqueda/Álbumes → biblioteca; Cola/Inicio → cola; Listas → playlist elegida.
+- **Corregido:** soltar archivos con el foco en las pistas de una playlist quitaba por error la pista seleccionada; ahora añade a la playlist.
+
+### Playlists locales
+- Navegación independiente por el contenido de cada playlist, sin cargarla en la cola.
+- `Enter` sobre una pista la reproduce de forma aislada.
+- `x` quita una pista de la playlist sin borrar el archivo; en Favoritas quita solo la marca.
+- `Alt+↑` / `Alt+↓` reordenan y el orden persiste (SQLite).
+- Panel de tres zonas (playlists, pistas, acciones); `Tab` alterna el foco.
+
+### Radio
+- `←`/`→` recorren las secciones (Todas, Favoritas, Recientes, Playlists, Explorar) en ambos sentidos; `Tab` sigue avanzando.
+- **Playlists independientes:** importar M3U/M3U8, PLS, XSPF y JSON crea una lista aparte con el nombre del archivo, sin mezclarla con «Todas». `Ctrl+N` crea, `x` elimina una lista (doble confirmación) o quita una emisora, `l` añade desde Radio Browser o «Todas», `Ctrl+E` exporta la lista abierta.
+
+### Biblioteca y listas
+- **Quitar carpeta:** `X` sobre una carpeta (o clic derecho → *Quitar carpeta de la biblioteca*) pide confirmación; los archivos no se borran.
+- `x` en `Alt+M` quita cualquier carpeta resaltada, incluso una subcarpeta (se guarda en `excluded_dirs`); `s` o soltarla de nuevo la incluye otra vez.
+- Al actualizar (`u`) se retiran las pistas de carpetas borradas o vaciadas, también si estaban en listas; solo se protegen las raíces de discos externos desconectados (`/run/media`, `/media`, `/mnt`).
+- **Importar:** el explorador vuelve a mostrar `.pls`; se leen archivos no UTF-8; si no hay rutas locales se avisa en vez de crear una lista vacía.
+- **Exportar:** `Ctrl+E` pide nombre y después extensión (`m3u`, `m3u8`, `pls`, `toml`, `xspf`, `html`); avisa si la lista está vacía y no sobrescribe (`-2`, `-3`…).
+- **Añadir/quitar contenido:** acciones *Añadir/Quitar carpeta/canción*; `s` / `x` aplican a lo resaltado; funciona con Favoritas.
+- Varias rutas pegadas en una línea se reconocen aunque tengan espacios sin escapar.
+
+### Calidad
+- Corregidos dos avisos de Clippy en `src/mpris.rs`.
+- MPRIS 2 se compila por defecto (característica `mpris`).
 
 ## 7.0.1 — mantenimiento y seguridad
 
@@ -25,7 +55,7 @@ Formato libre, de lo más reciente a lo más antiguo. Las notas internas de cada
 - Los atajos `u · actualizar feed` y `u · recargar populares` ya no quedan ocultos en paneles estrechos.
 - PLS: el exportador guarda el nombre de la lista (`PlaylistName`) y el importador lo recupera.
 - Correcciones de Clippy sin cambios funcionales.
-- 178 pruebas automáticas (145 unitarias + 33 de interfaz).
+- 178 pruebas automáticas (145 unitarias + 33 de interfaz) y scripts `scripts/verificar-pretest.sh` y `scripts/comprobar-correcciones.sh`.
 
 ## 7.0.0
 

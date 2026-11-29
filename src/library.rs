@@ -96,7 +96,7 @@ fn normalized_path(path: &Path) -> PathBuf {
 }
 
 fn path_is_within(candidate: &Path, root: &Path) -> bool {
-    normalized_path(candidate).starts_with(normalized_path(root))
+    candidate.starts_with(root) || normalized_path(candidate).starts_with(normalized_path(root))
 }
 
 fn db<T>(result: rusqlite::Result<T>) -> Result<T, String> {
@@ -265,14 +265,29 @@ impl Library {
         Ok(ids.len())
     }
 
-    pub fn prune_missing_except(&self, protected_roots: &[PathBuf]) -> Result<usize, String> {
+    /// Elimina de la biblioteca las pistas cuyo archivo ya no existe.
+    /// - `protected_roots`: raíces sin archivos que parecen un disco externo desconectado; se conservan.
+    /// - `library_roots`: carpetas de música. Una pista que cuelga de ellas y ya no existe se retira
+    ///   aunque esté en una lista; solo se conservan las referencias de listas importadas de fuera.
+    pub fn prune_missing_except(
+        &self,
+        protected_roots: &[PathBuf],
+        library_roots: &[PathBuf],
+    ) -> Result<usize, String> {
         let mut stmt = db(self.conn.prepare("SELECT id, path FROM tracks"))?;
         let rows = db(stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))))?;
         let mut gone = Vec::new();
         for row in rows {
             let (id, path) = db(row)?;
             let file = Path::new(&path);
-            let protected = protected_roots.iter().any(|root| file.starts_with(root));
+            if file.exists()
+                || protected_roots
+                    .iter()
+                    .any(|root| path_is_within(file, root))
+            {
+                continue;
+            }
+            let in_library = library_roots.iter().any(|root| path_is_within(file, root));
             let referenced_by_playlist = self
                 .conn
                 .query_row(
@@ -281,7 +296,7 @@ impl Library {
                     |r| r.get::<_, bool>(0),
                 )
                 .unwrap_or(false);
-            if !protected && !referenced_by_playlist && !file.exists() {
+            if in_library || !referenced_by_playlist {
                 gone.push(id);
             }
         }
@@ -303,7 +318,7 @@ impl Library {
 
     /// Elimina todas las pistas ausentes (útil para mantenimiento explícito y pruebas).
     pub fn prune_missing(&self) -> Result<usize, String> {
-        self.prune_missing_except(&[])
+        self.prune_missing_except(&[], &[])
     }
 
     // ---- favoritos ----
@@ -414,6 +429,31 @@ impl Library {
         Ok(())
     }
 
+    /// Desplaza una pista una posición dentro de una playlist y normaliza el orden.
+    pub fn move_playlist_track(&self, id: i64, track_id: i64, up: bool) -> Result<bool, String> {
+        let mut ids = self.playlist_track_ids(id)?;
+        let Some(from) = ids.iter().position(|candidate| *candidate == track_id) else {
+            return Err("La pista ya no pertenece a esta playlist".into());
+        };
+        let to = if up {
+            from.saturating_sub(1)
+        } else {
+            (from + 1).min(ids.len().saturating_sub(1))
+        };
+        if from == to {
+            return Ok(false);
+        }
+        let moved = ids.remove(from);
+        ids.insert(to, moved);
+        for (pos, item_id) in ids.iter().enumerate() {
+            db(self.conn.execute(
+                "UPDATE playlist_items SET pos = ?1 WHERE playlist_id = ?2 AND track_id = ?3",
+                params![pos as i64, id, item_id],
+            ))?;
+        }
+        Ok(true)
+    }
+
     pub fn track_id_by_path(&self, path: &Path) -> Option<i64> {
         self.conn
             .query_row(
@@ -468,6 +508,11 @@ fn is_audio(path: &Path) -> bool {
 
 /// Recorre carpetas sin seguir enlaces simbólicos.
 pub fn collect_audio_files(roots: &[PathBuf]) -> Vec<PathBuf> {
+    collect_audio_files_except(roots, &[])
+}
+
+/// Como `collect_audio_files`, pero sin entrar en las carpetas excluidas.
+pub fn collect_audio_files_except(roots: &[PathBuf], excluded: &[PathBuf]) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let mut stack: Vec<PathBuf> = roots.to_vec();
     while let Some(dir) = stack.pop() {
@@ -483,7 +528,9 @@ pub fn collect_audio_files(roots: &[PathBuf]) -> Vec<PathBuf> {
             };
             let path = entry.path();
             if kind.is_dir() {
-                stack.push(path);
+                if !excluded.iter().any(|ex| path_is_within(&path, ex)) {
+                    stack.push(path);
+                }
             } else if kind.is_file() && is_audio(&path) {
                 files.push(path);
             }
@@ -549,13 +596,22 @@ fn read_meta(path: &Path) -> Meta {
     meta
 }
 
+/// `true` si la raíz está en un punto de montaje de discos externos o no se puede leer.
+fn root_may_be_disconnected(root: &Path) -> bool {
+    const EXTERNAL: [&str; 4] = ["/run/media", "/media", "/mnt", "/Volumes"];
+    let root = normalized_path(root);
+    EXTERNAL.iter().any(|base| root.starts_with(base))
+        || (root.exists() && fs::read_dir(&root).is_err())
+}
+
 /// Escaneo incremental: solo relee los archivos cuya fecha de modificación cambió.
 pub fn scan(
     library: &Library,
     roots: &[PathBuf],
+    excluded: &[PathBuf],
     mut progress: impl FnMut(usize),
 ) -> Result<ScanStats, String> {
-    let files = collect_audio_files(roots);
+    let files = collect_audio_files_except(roots, excluded);
     let mut stats = ScanStats::default();
     db(library.conn.execute_batch("BEGIN"))?;
     for path in &files {
@@ -580,14 +636,41 @@ pub fn scan(
         }
     }
     db(library.conn.execute_batch("COMMIT"))?;
+    // Una raíz sin archivos solo se protege si parece un disco externo (desconectado o aún
+    // vacío); una carpeta normal que se borró o vació se retira de la biblioteca.
     let empty_roots: Vec<PathBuf> = roots
         .iter()
-        .filter(|root| !files.iter().any(|file| file.starts_with(root)))
+        .filter(|root| !files.iter().any(|file| path_is_within(file, root)))
+        .filter(|root| root_may_be_disconnected(root))
         .cloned()
         .collect();
-    stats.removed = library.prune_missing_except(&empty_roots)?;
+    for dir in excluded {
+        stats.removed += library.remove_tracks_under_root(dir)?;
+    }
+    stats.removed += library.prune_missing_except(&empty_roots, roots)?;
     progress(stats.seen);
     Ok(stats)
+}
+
+/// Añade a la biblioteca archivos sueltos o carpetas (p. ej. soltados en la terminal).
+/// No registra carpetas como raíz ni elimina nada. Devuelve los archivos de audio encontrados.
+pub fn add_paths(library: &Library, paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    let files = collect_audio_files(paths);
+    db(library.conn.execute_batch("BEGIN"))?;
+    for path in &files {
+        let mtime = fs::metadata(path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(1);
+        if library.stored_mtime(path) != Some(mtime) {
+            let meta = read_meta(path);
+            let _ = library.upsert(path, mtime, &meta);
+        }
+    }
+    db(library.conn.execute_batch("COMMIT"))?;
+    Ok(files)
 }
 
 // ---- M3U ----
@@ -702,6 +785,8 @@ mod tests {
         lib.add_to_playlist(list, b).unwrap();
         lib.add_to_playlist(list, a).unwrap();
         assert_eq!(lib.playlist_track_ids(list).unwrap(), vec![b, a]);
+        assert!(lib.move_playlist_track(list, a, true).unwrap());
+        assert_eq!(lib.playlist_track_ids(list).unwrap(), vec![a, b]);
         lib.remove_from_playlist(list, b).unwrap();
         assert_eq!(lib.playlist_track_ids(list).unwrap(), vec![a]);
         lib.rename_playlist(list, "Relax").unwrap();
@@ -749,16 +834,54 @@ mod tests {
     }
 
     #[test]
-    fn scan_preserves_tracks_under_empty_or_disconnected_library_roots() {
+    fn scan_preserves_tracks_under_disconnected_external_roots() {
         let lib = Library::open_memory().unwrap();
-        let root = std::env::temp_dir().join("muzoryn-empty-external-library");
-        fs::create_dir_all(&root).unwrap();
+        let root = PathBuf::from("/run/media/muzoryn-test-user/USB");
         let missing = root.join("album/track.flac");
         lib.insert_simple(missing.to_str().unwrap(), "Track", "Artist", "Album", "", 1)
             .unwrap();
-        let stats = scan(&lib, std::slice::from_ref(&root), |_| {}).unwrap();
+        let stats = scan(&lib, std::slice::from_ref(&root), &[], |_| {}).unwrap();
         assert_eq!(stats.removed, 0);
         assert_eq!(lib.all_tracks().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn scan_removes_tracks_of_deleted_or_emptied_folders() {
+        let lib = Library::open_memory().unwrap();
+        let root = std::env::temp_dir().join(format!("muzoryn-deleted-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let gone = root.join("album-borrado/track.flac");
+        let id = lib
+            .insert_simple(gone.to_str().unwrap(), "Track", "Artist", "Album", "", 1)
+            .unwrap();
+        let list = lib.create_playlist("L").unwrap();
+        lib.add_to_playlist(list, id).unwrap();
+        let stats = scan(&lib, std::slice::from_ref(&root), &[], |_| {}).unwrap();
+        assert_eq!(stats.removed, 1);
+        assert!(lib.all_tracks().unwrap().is_empty());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn scan_skips_and_removes_excluded_folders_without_touching_files() {
+        let lib = Library::open_memory().unwrap();
+        let root = std::env::temp_dir().join(format!("muzoryn-excluded-{}", std::process::id()));
+        let album = root.join("album");
+        fs::create_dir_all(&album).unwrap();
+        let song = album.join("a.mp3");
+        fs::write(&song, b"x").unwrap();
+        lib.insert_simple(song.to_str().unwrap(), "A", "X", "Y", "", 1)
+            .unwrap();
+        let stats = scan(
+            &lib,
+            std::slice::from_ref(&root),
+            std::slice::from_ref(&album),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(stats.removed, 1);
+        assert!(lib.all_tracks().unwrap().is_empty());
+        assert!(song.exists());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -807,7 +930,7 @@ mod tests {
             .insert_simple("/no-existe/tema.mp3", "Tema", "Artista", "", "", 0)
             .unwrap();
         lib.add_to_playlist(list, id).unwrap();
-        assert_eq!(lib.prune_missing_except(&[]).unwrap(), 0);
+        assert_eq!(lib.prune_missing_except(&[], &[]).unwrap(), 0);
         assert_eq!(lib.playlist_track_ids(list).unwrap(), vec![id]);
     }
 

@@ -102,7 +102,7 @@ pub fn http_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(8))
         .timeout_read(Duration::from_secs(20))
-        .user_agent("muzoryn/7.0.1")
+        .user_agent("muzoryn/7.1.0")
         .redirects(0) // las redirecciones las sigue `get_checked`
         .build()
 }

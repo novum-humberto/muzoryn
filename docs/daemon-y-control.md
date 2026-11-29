@@ -32,7 +32,7 @@ El daemon ya no reenvía un estado idéntico y envía la cola solo cuando cambia
 Con colas de miles de pistas conviene usar la interfaz integrada.
 
 ## Teclas multimedia
-MUZORYN ofrece MPRIS 2 si se compila con `--features mpris` (`playerctl`, teclas multimedia, widgets del escritorio). Sin esa opción, enlaza las teclas de tu escritorio con `muzoryn ctl`.
+MUZORYN incluye **MPRIS 2** (activo por defecto en la compilación): `playerctl`, las teclas multimedia y los widgets del escritorio lo controlan directamente. Si compilas sin él (`cargo build --release --no-default-features`), enlaza las teclas de tu escritorio con `muzoryn ctl`, como se muestra abajo.
 
 **Hyprland / Omarchy**
 ```conf

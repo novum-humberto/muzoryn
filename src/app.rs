@@ -1,6 +1,6 @@
 //! Estado de la interfaz y lógica de acciones de las 12 vistas.
 use crate::{
-    config::{self, PodcastFeed, Settings, Station},
+    config::{self, PodcastFeed, RadioPlaylist, Settings, Station},
     core::{Command, Playback, Snapshot},
     cover::{self, CoverSource, CoverState, Thumb},
     downloads::{DownloadManager, DownloadMode},
@@ -16,7 +16,7 @@ use crate::{
     theme::Theme,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::widgets::ListState;
+use ratatui::{layout::Rect, widgets::ListState};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -127,6 +127,14 @@ pub struct DlChoice {
     pub skipped: usize,
 }
 
+/// Confirmación pendiente para quitar una carpeta de la biblioteca (los archivos no se borran).
+#[derive(Clone, Debug)]
+pub struct FolderConfirm {
+    pub path: PathBuf,
+    pub name: String,
+    pub count: usize,
+}
+
 pub struct BulkDownload {
     pub name: String,
     pub done: usize,
@@ -161,6 +169,7 @@ pub enum RadioFilter {
     All,
     Favs,
     Recent,
+    Playlists,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,6 +178,8 @@ pub enum InputMode {
     RadioSearch,
     PodcastSearch,
     NewList,
+    NewRadioPlaylist,
+    RadioAddToPlaylist,
     RenameList,
     ImportM3u,
     ExportList,
@@ -310,6 +321,19 @@ pub fn hash_str(text: &str) -> u64 {
     h
 }
 
+/// Menú contextual (clic derecho): lista las acciones disponibles en la vista.
+#[derive(Clone, Debug)]
+pub struct ContextMenu {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    /// Filas visibles (sin contar el borde).
+    pub rows: u16,
+    pub items: Vec<Action>,
+    pub sel: usize,
+    pub top: usize,
+}
+
 pub struct App {
     pub view: View,
     pub focus: usize,
@@ -320,6 +344,7 @@ pub struct App {
     pub settings_path: Option<PathBuf>,
     pub message: String,
     pub help: bool,
+    pub menu: Option<ContextMenu>,
     pub manual: bool,
     pub manual_page: usize,
     /// Subventana de descargas abierta y primera entrada visible.
@@ -331,6 +356,7 @@ pub struct App {
     bulk_job_ids: HashSet<u64>,
     /// Diálogo «¿en paralelo o en cola?» pendiente de respuesta (descarga de varios episodios).
     pub dl_choice: Option<DlChoice>,
+    pub folder_confirm: Option<FolderConfirm>,
     pub keys_help: String,
     pub quit: bool,
     /// `true` si se pidió salir y detener también el daemon (tecla `W`).
@@ -378,6 +404,7 @@ pub struct App {
     pub list_cur: Cursor,
     pub menu_cur: Cursor,
     pub list_tracks: Vec<usize>,
+    pub list_track_cur: Cursor,
     pending_delete: Option<i64>,
     pending_url: String,
     pending_source: Option<String>,
@@ -387,6 +414,9 @@ pub struct App {
     pub station_cur: Cursor,
     pub radio_browser_mode: bool,
     pub radio_filter: RadioFilter,
+    /// None muestra las playlists; Some(i) muestra las emisoras de esa playlist.
+    pub selected_radio_playlist: Option<usize>,
+    pub radio_playlist_cur: Cursor,
     pub radio_results: Vec<StationResult>,
     pub radio_result_cur: Cursor,
     pub radio_searching: bool,
@@ -459,6 +489,7 @@ impl App {
             settings_path: None,
             message: String::new(),
             help: false,
+            menu: None,
             manual: false,
             manual_page: 0,
             dl_window: false,
@@ -466,6 +497,7 @@ impl App {
             dl_cancellations: HashMap::new(),
             bulk_job_ids: HashSet::new(),
             dl_choice: None,
+            folder_confirm: None,
             keys_help: String::new(),
             quit: false,
             quit_all: false,
@@ -507,6 +539,7 @@ impl App {
             list_cur: Cursor::default(),
             menu_cur: Cursor::default(),
             list_tracks: Vec::new(),
+            list_track_cur: Cursor::default(),
             pending_delete: None,
             pending_url: String::new(),
             pending_source: None,
@@ -515,6 +548,8 @@ impl App {
             station_cur: Cursor::default(),
             radio_browser_mode: false,
             radio_filter: RadioFilter::All,
+            selected_radio_playlist: None,
+            radio_playlist_cur: Cursor::default(),
             radio_results: Vec::new(),
             radio_result_cur: Cursor::default(),
             radio_searching: false,
@@ -970,6 +1005,7 @@ impl App {
                 .filter_map(|tid| self.track_by_id.get(&tid).copied())
                 .collect(),
         };
+        self.list_track_cur.sync(self.list_tracks.len());
     }
 
     pub fn grid(&self) -> &Vec<Group> {
@@ -1411,11 +1447,12 @@ impl App {
         self.scanning = true;
         self.scan_progress = 0;
         let roots = self.settings.music_dirs.clone();
+        let excluded = self.settings.excluded_dirs.clone();
         let tx = self.bg_tx.clone();
         thread::spawn(move || {
             let result = Library::open(&db_path).and_then(|lib| {
                 let progress_tx = tx.clone();
-                library::scan(&lib, &roots, move |n| {
+                library::scan(&lib, &roots, &excluded, move |n| {
                     let _ = progress_tx.send(Bg::ScanProgress(n));
                 })
             });
@@ -1439,6 +1476,506 @@ impl App {
     }
 
     // ---------- vistas ----------
+
+    /// Índice de la píldora (`chip`) bajo la columna `x`. `start` es la columna de la primera.
+    /// Replica la interfaz: cada píldora mide `rótulo + 2` celdas y va seguida de 1 espacio.
+    fn chip_at(labels: &[&str], start: u16, x: u16) -> Option<usize> {
+        let mut pos = start as usize;
+        for (i, label) in labels.iter().enumerate() {
+            let width = label.chars().count() + 2;
+            if (x as usize) >= pos && (x as usize) < pos + width {
+                return Some(i);
+            }
+            pos += width + 1;
+        }
+        None
+    }
+
+    /// Selecciona con el mouse el elemento visible de la vista actual.
+    /// `area` es el rectángulo de contenido (sin cabecera, barra lateral ni reproductor).
+    pub fn mouse_select(&mut self, x: u16, y: u16, area: Rect) -> bool {
+        if x < area.x || x >= area.right() || y < area.y || y >= area.bottom() {
+            return false;
+        }
+        // Elemento de una lista bajo el puntero. `top` es la primera fila de la lista y `bottom`
+        // el límite (exclusivo) de su zona visible: así un clic en el borde o en otro panel no
+        // selecciona elementos ocultos. `step` son las líneas por elemento y `off` el primero visible.
+        let row_at = |top: u16, bottom: u16, step: u16, len: usize, off: usize| -> Option<usize> {
+            if y < top || y >= bottom {
+                return None;
+            }
+            let row = ((y - top) / step.max(1)) as usize + off;
+            (row < len).then_some(row)
+        };
+        // Las listas que llegan hasta abajo terminan una fila antes (borde inferior del panel).
+        let list_bottom = area.bottom().saturating_sub(1);
+        match self.view {
+            View::Inicio => {
+                let split = area.x.saturating_add(area.width.saturating_mul(62) / 100);
+                if x >= split {
+                    let row = row_at(
+                        area.y.saturating_add(1),
+                        list_bottom,
+                        1,
+                        self.snapshot.queue.len(),
+                        self.queue_cur.state.offset(),
+                    );
+                    if let Some(i) = row {
+                        self.queue_cur.index = i;
+                        self.queue_cur.state.select(Some(i));
+                        return true;
+                    }
+                }
+            }
+            View::Biblioteca => {
+                if self.tracks.is_empty() {
+                    return false;
+                }
+                let split = area.x.saturating_add(30);
+                if x < split {
+                    if let Some(i) = row_at(
+                        area.y.saturating_add(1),
+                        list_bottom,
+                        1,
+                        self.folders.len(),
+                        self.folder_cur.state.offset(),
+                    ) {
+                        self.focus = 0;
+                        self.folder_cur.index = i;
+                        self.folder_cur.state.select(Some(i));
+                        self.refresh_lib_rows();
+                        self.lib_cur.index = 0;
+                        self.lib_cur.state.select(if self.lib_rows.is_empty() {
+                            None
+                        } else {
+                            Some(0)
+                        });
+                        return true;
+                    }
+                } else if let Some(i) = row_at(
+                    area.y.saturating_add(3),
+                    list_bottom,
+                    1,
+                    self.lib_rows.len(),
+                    self.lib_cur.state.offset(),
+                ) {
+                    self.focus = 1;
+                    self.lib_cur.index = i;
+                    self.lib_cur.state.select(Some(i));
+                    return true;
+                }
+            }
+            View::Busqueda => {
+                if let Some(i) = row_at(
+                    area.y.saturating_add(4),
+                    list_bottom,
+                    1,
+                    self.search_rows.len(),
+                    self.search_cur.state.offset(),
+                ) {
+                    // Los encabezados de grupo ("Canciones (n)", …) no se pueden seleccionar.
+                    if matches!(self.search_rows[i], SearchRow::Header(_)) {
+                        return false;
+                    }
+                    self.search_cur.index = i;
+                    self.search_cur.state.select(Some(i));
+                    return true;
+                }
+            }
+            View::Cola => {
+                if let Some(i) = row_at(
+                    area.y.saturating_add(1),
+                    list_bottom,
+                    1,
+                    self.snapshot.queue.len(),
+                    self.queue_cur.state.offset(),
+                ) {
+                    self.queue_cur.index = i;
+                    self.queue_cur.state.select(Some(i));
+                    return true;
+                }
+            }
+            View::Albumes => {
+                if y < area.y.saturating_add(2) {
+                    // Las pestañas ocupan solo la primera fila y miden lo que su texto.
+                    if y == area.y {
+                        if let Some(tab) = Self::chip_at(&ALBUM_TABS, area.x.saturating_add(1), x) {
+                            self.album_tab = tab;
+                            self.grid_sel = 0;
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                // Misma geometría que `view_albumes`: tarjetas de 22×10 y cuadrícula desplazada
+                // para mantener visible la tarjeta seleccionada.
+                let grid_h = area.height.saturating_sub(2);
+                let cols = self.grid_cols.max(1);
+                let rows_visible = (grid_h / 10).max(1) as usize;
+                let first_row = (self.grid_sel / cols + 1).saturating_sub(rows_visible);
+                let col = (x.saturating_sub(area.x) / 22) as usize;
+                let row = (y.saturating_sub(area.y.saturating_add(2)) / 10) as usize;
+                if col < cols && row < rows_visible {
+                    let index = (first_row + row).saturating_mul(cols).saturating_add(col);
+                    if index < self.grid_len() {
+                        self.grid_sel = index;
+                        return true;
+                    }
+                }
+            }
+            View::Listas => {
+                let left = area.x.saturating_add(area.width.saturating_mul(28) / 100);
+                let right = area.x.saturating_add(area.width.saturating_mul(76) / 100);
+                if x < left {
+                    if let Some(i) = row_at(
+                        area.y.saturating_add(1),
+                        list_bottom,
+                        1,
+                        self.list_len(),
+                        self.list_cur.state.offset(),
+                    ) {
+                        self.focus = 0;
+                        self.list_cur.index = i;
+                        self.list_cur.state.select(Some(i));
+                        self.pending_delete = None;
+                        self.list_track_cur.index = 0;
+                        self.refresh_list_tracks();
+                        return true;
+                    }
+                } else if x < right {
+                    if let Some(i) = row_at(
+                        area.y.saturating_add(1),
+                        list_bottom,
+                        1,
+                        self.list_tracks.len(),
+                        self.list_track_cur.state.offset(),
+                    ) {
+                        self.focus = 1;
+                        self.list_track_cur.index = i;
+                        self.list_track_cur.state.select(Some(i));
+                        return true;
+                    }
+                } else if let Some(i) = row_at(
+                    area.y.saturating_add(1),
+                    list_bottom,
+                    1,
+                    LIST_MENU.len(),
+                    self.menu_cur.state.offset(),
+                ) {
+                    self.focus = 2;
+                    self.menu_cur.index = i;
+                    self.menu_cur.state.select(Some(i));
+                    return true;
+                }
+            }
+            View::Radio => {
+                // Pestañas: en el explorador van dentro de un panel (fila 1); en el resto, en la fila 0.
+                let tabs_row = if self.radio_browser_mode {
+                    area.y.saturating_add(1)
+                } else {
+                    area.y
+                };
+                if y <= area.y.saturating_add(1) {
+                    if y == tabs_row {
+                        const TABS: [&str; 5] = [
+                            "Todas",
+                            "Favoritas ★",
+                            "Recientes",
+                            "Playlists",
+                            "Explorar Radio Browser",
+                        ];
+                        if let Some(tab) = Self::chip_at(&TABS, area.x.saturating_add(1), x) {
+                            self.radio_browser_mode = tab == 4;
+                            self.radio_filter = match tab {
+                                0 => RadioFilter::All,
+                                1 => RadioFilter::Favs,
+                                2 => RadioFilter::Recent,
+                                _ => RadioFilter::Playlists,
+                            };
+                            self.selected_radio_playlist = None;
+                            self.station_cur.index = 0;
+                            self.radio_playlist_cur.index = 0;
+                            return true;
+                        }
+                    }
+                    if self.radio_browser_mode || y == area.y {
+                        return false;
+                    }
+                }
+                if self.radio_browser_mode {
+                    // Resultados: cada emisora ocupa 2 líneas; bajo la lista hay un pie de 3 filas.
+                    if let Some(i) = row_at(
+                        area.y.saturating_add(4),
+                        area.bottom().saturating_sub(4),
+                        2,
+                        self.radio_results.len(),
+                        self.radio_result_cur.state.offset(),
+                    ) {
+                        self.radio_result_cur.index = i;
+                        self.radio_result_cur.state.select(Some(i));
+                        return true;
+                    }
+                } else {
+                    // Zona de la lista: sobre el panel «En el aire» (11 filas) de la parte baja.
+                    use ratatui::layout::{Constraint, Layout};
+                    let top =
+                        Layout::vertical([Constraint::Length(1), Constraint::Min(6)]).split(area);
+                    let parts = Layout::vertical([Constraint::Min(5), Constraint::Length(11)])
+                        .split(top[1]);
+                    let bottom = parts[0].bottom().saturating_sub(1);
+                    if self.radio_filter == RadioFilter::Playlists
+                        && self.selected_radio_playlist.is_none()
+                    {
+                        if let Some(i) = row_at(
+                            area.y.saturating_add(2),
+                            bottom,
+                            1,
+                            self.settings.radio_playlists.len(),
+                            self.radio_playlist_cur.state.offset(),
+                        ) {
+                            self.radio_playlist_cur.index = i;
+                            self.radio_playlist_cur.state.select(Some(i));
+                            return true;
+                        }
+                    } else {
+                        let len = if self.radio_filter == RadioFilter::Playlists {
+                            self.selected_radio_playlist
+                                .and_then(|i| self.settings.radio_playlists.get(i))
+                                .map(|p| p.stations.len())
+                                .unwrap_or(0)
+                        } else {
+                            self.radio_visible().len()
+                        };
+                        if let Some(i) = row_at(
+                            area.y.saturating_add(2),
+                            bottom,
+                            1,
+                            len,
+                            self.station_cur.state.offset(),
+                        ) {
+                            self.station_cur.index = i;
+                            self.station_cur.state.select(Some(i));
+                            return true;
+                        }
+                    }
+                }
+            }
+            View::Podcasts => {
+                // En ambos modos la fila 0 son las pestañas/píldoras y la lista va dentro de un
+                // panel con borde; el panel de detalles ocupa las 34 columnas de la derecha.
+                let split = area.x.saturating_add(area.width.saturating_sub(34));
+                if self.podcast_browser {
+                    if x >= split {
+                        return false;
+                    }
+                    if self.podcast_section == PodcastSection::Categories && !self.category_open {
+                        if let Some(i) = row_at(
+                            area.y.saturating_add(2),
+                            list_bottom,
+                            1,
+                            CATEGORIES.len(),
+                            self.category_cur.state.offset(),
+                        ) {
+                            self.category_cur.index = i;
+                            self.category_cur.state.select(Some(i));
+                            return true;
+                        }
+                    } else if let Some(i) = row_at(
+                        area.y.saturating_add(2),
+                        list_bottom,
+                        2,
+                        self.shows.len(),
+                        self.show_cur.state.offset(),
+                    ) {
+                        self.show_cur.index = i;
+                        self.show_cur.state.select(Some(i));
+                        return true;
+                    }
+                } else {
+                    let list_h = ((self.settings.podcasts.len().clamp(1, 6) + 2) as u16)
+                        .min(area.height.saturating_sub(3))
+                        .max(3);
+                    let list_end = area.y.saturating_add(list_h);
+                    if x < split && y < list_end {
+                        if let Some(i) = row_at(
+                            area.y.saturating_add(1),
+                            list_end.saturating_sub(1),
+                            1,
+                            self.settings.podcasts.len(),
+                            self.podcast_cur.state.offset(),
+                        ) {
+                            self.focus = 0;
+                            self.podcast_cur.index = i;
+                            self.podcast_cur.state.select(Some(i));
+                            if !self.episodes.contains_key(&i) {
+                                self.fetch_feed(i);
+                            }
+                            return true;
+                        }
+                    } else if x < split {
+                        let len = self
+                            .episodes
+                            .get(&self.podcast_cur.index)
+                            .map(|e| e.len())
+                            .unwrap_or(0);
+                        if let Some(i) = row_at(
+                            list_end.saturating_add(1),
+                            list_bottom,
+                            1,
+                            len,
+                            self.episode_cur.state.offset(),
+                        ) {
+                            self.focus = 1;
+                            self.episode_cur.index = i;
+                            self.episode_cur.state.select(Some(i));
+                            return true;
+                        }
+                    }
+                }
+            }
+            View::Audio => {
+                // Mismas medidas que `view_audio`: panel con borde, margen de 6 columnas para la
+                // escala en dB y 10 bandas de igual ancho.
+                let options_width = 32u16.min(area.width.saturating_sub(40));
+                let panel_w = area.width.saturating_sub(options_width).max(1);
+                let inner_x = area.x.saturating_add(1);
+                let inner_w = panel_w.saturating_sub(2);
+                let gutter: u16 = 6;
+                let inner_h = area.height.saturating_sub(2);
+                if inner_h >= 8 && inner_w >= gutter + 3 * EQ_BANDS as u16 {
+                    let band_w = (inner_w - gutter) / EQ_BANDS as u16;
+                    let start = inner_x + gutter;
+                    if x >= start && x < start + band_w * EQ_BANDS as u16 {
+                        self.eq_sel = ((x - start) / band_w) as usize;
+                        return true;
+                    }
+                }
+            }
+            View::Ajustes | View::Letras | View::Completa => {}
+        }
+        false
+    }
+
+    /// Archivos y carpetas de música locales indexados en la biblioteca → índices en `self.tracks`.
+    fn index_dropped(&mut self, paths: &[PathBuf]) -> Vec<usize> {
+        let files = match crate::library::add_paths(&self.library, paths) {
+            Ok(files) => files,
+            Err(error) => {
+                self.notify(error);
+                return Vec::new();
+            }
+        };
+        self.reload_library();
+        files
+            .iter()
+            .filter_map(|f| {
+                self.library
+                    .track_id_by_path(f)
+                    .or_else(|| self.library.track_id_lenient(f))
+            })
+            .filter_map(|id| self.track_by_id.get(&id).copied())
+            .collect()
+    }
+
+    /// Música soltada en la terminal (la ruta llega como texto pegado). Según la vista:
+    /// Biblioteca/Álbumes → se añade a la biblioteca (las carpetas pasan a ser carpetas de música);
+    /// Cola/Inicio → se añade a la cola; Listas → se añade a la lista elegida.
+    pub fn drop_paths(&mut self, paths: Vec<PathBuf>) -> Vec<Command> {
+        if paths.is_empty() {
+            self.notify("Lo soltado no es un archivo ni una carpeta existente");
+            return Vec::new();
+        }
+        match self.view {
+            View::Biblioteca | View::Busqueda | View::Albumes => {
+                let mut new_dirs = 0usize;
+                let mut known_dirs = 0usize;
+                let mut loose: Vec<PathBuf> = Vec::new();
+                for path in paths {
+                    if path.is_dir() {
+                        let before = self.settings.excluded_dirs.len();
+                        self.settings
+                            .excluded_dirs
+                            .retain(|ex| !same_directory(ex, &path));
+                        let restored = self.settings.excluded_dirs.len() != before;
+                        let inside = self
+                            .settings
+                            .music_dirs
+                            .iter()
+                            .any(|root| crate::dropped::is_within(&path, root));
+                        if inside && !restored {
+                            known_dirs += 1;
+                        } else {
+                            if !inside {
+                                self.settings.music_dirs.push(path);
+                            }
+                            new_dirs += 1;
+                        }
+                    } else {
+                        loose.push(path);
+                    }
+                }
+                let files = if loose.is_empty() {
+                    0
+                } else {
+                    self.index_dropped(&loose).len()
+                };
+                if new_dirs > 0 {
+                    self.save_settings();
+                    self.start_scan();
+                }
+                if new_dirs + files == 0 {
+                    if known_dirs > 0 {
+                        self.notify("Esa carpeta ya está en la biblioteca");
+                    } else {
+                        self.notify("No se encontró música en lo que soltaste");
+                    }
+                } else {
+                    self.notify(format!(
+                        "Biblioteca: {new_dirs} carpeta(s) y {files} archivo(s) añadidos"
+                    ));
+                }
+                Vec::new()
+            }
+            View::Cola | View::Inicio => {
+                let indices = self.index_dropped(&paths);
+                if indices.is_empty() {
+                    self.notify("No se encontró música en lo que soltaste");
+                    return Vec::new();
+                }
+                let capped = &indices[..indices.len().min(300)];
+                let items: Vec<QueueItem> =
+                    capped.iter().map(|i| self.tracks[*i].to_item()).collect();
+                self.notify(format!("{} pistas añadidas a la cola", items.len()));
+                vec![Command::EnqueueMany(items)]
+            }
+            View::Listas => {
+                let Some(id) = self.selected_list_id() else {
+                    self.notify(
+                        "Elige una lista propia (no Favoritas) y vuelve a soltar la música",
+                    );
+                    return Vec::new();
+                };
+                let indices = self.index_dropped(&paths);
+                if indices.is_empty() {
+                    self.notify("No se encontró música en lo que soltaste");
+                    return Vec::new();
+                }
+                let mut ok = 0usize;
+                for i in indices {
+                    if self.library.add_to_playlist(id, self.tracks[i].id).is_ok() {
+                        ok += 1;
+                    }
+                }
+                self.refresh_list_tracks();
+                self.notify(format!("{ok} pista(s) añadidas a {}", self.list_name()));
+                Vec::new()
+            }
+            _ => {
+                self.notify("Suelta la música en Biblioteca, Cola o Listas");
+                Vec::new()
+            }
+        }
+    }
 
     pub fn set_view(&mut self, view: View) {
         self.view = view;
@@ -1476,6 +2013,124 @@ impl App {
         if view != View::Busqueda {
             self.focus = focus.min(1);
         }
+    }
+
+    /// Acciones del menú contextual según la vista actual.
+    pub fn menu_actions(&self) -> Vec<Action> {
+        use Action::*;
+        let mut items: Vec<Action> = match self.view {
+            View::Biblioteca => vec![
+                Play,
+                Enqueue,
+                Favorite,
+                Mark,
+                ClearMarks,
+                AddToList,
+                FocusNext,
+                Scan,
+                ManageMusicFolders,
+                RemoveFolder,
+            ],
+            View::Busqueda => vec![Play, Enqueue, Favorite, Mark, ClearMarks, AddToList],
+            View::Cola => vec![Play, Delete, MoveUp, MoveDown, ClearQueue],
+            View::Albumes => vec![
+                Play, Enqueue, Favorite, Mark, ClearMarks, AddToList, FocusNext,
+            ],
+            View::Listas => vec![
+                Play, Enqueue, NewList, RenameList, Delete, MoveUp, MoveDown, ImportM3u, ExportM3u,
+            ],
+            View::Radio => vec![Play, Favorite, Delete, AddSource, FocusNext, Scan],
+            View::Podcasts => vec![
+                Play,
+                Enqueue,
+                Download,
+                DownloadAll,
+                Mark,
+                ClearMarks,
+                AddSource,
+                BrowsePodcasts,
+                FocusNext,
+                Scan,
+                Delete,
+            ],
+            View::Letras => vec![LyricsEarlier, LyricsLater],
+            View::Audio => vec![
+                EqToggle,
+                EqPreset,
+                Crossfade,
+                ReplayGain,
+                CycleViz,
+                SeekBackward,
+                SeekForward,
+            ],
+            View::Ajustes => vec![CycleTheme, ReloadTheme, CycleViz, ReplayGain, Crossfade],
+            View::Inicio | View::Completa => vec![CycleViz, CycleTheme],
+        };
+        if self.view == View::Biblioteca && self.focus != 0 {
+            items.retain(|a| *a != RemoveFolder);
+        }
+        items.extend([Stop, Search, Downloads, Help, Manual, Detach, QuitAll]);
+        items
+    }
+
+    /// Abre el menú contextual en (x, y) dentro de la terminal `screen`.
+    pub fn open_menu(&mut self, x: u16, y: u16, screen: Rect) {
+        let items = self.menu_actions();
+        let label_w = items
+            .iter()
+            .map(|a| a.label().chars().count())
+            .max()
+            .unwrap_or(10);
+        let w = (label_w as u16 + 4)
+            .min(screen.width.saturating_sub(2))
+            .max(12);
+        let rows = (items.len() as u16)
+            .min(screen.height.saturating_sub(4))
+            .max(1);
+        let x = x.min(screen.right().saturating_sub(w));
+        let y = y.min(screen.bottom().saturating_sub(rows + 2));
+        self.menu = Some(ContextMenu {
+            x,
+            y,
+            w,
+            rows,
+            items,
+            sel: 0,
+            top: 0,
+        });
+    }
+
+    /// Mueve la selección del menú (con desplazamiento si hay más filas que espacio).
+    pub fn menu_move(&mut self, delta: i32) {
+        if let Some(m) = self.menu.as_mut() {
+            let last = m.items.len().saturating_sub(1) as i32;
+            m.sel = (m.sel as i32 + delta).clamp(0, last) as usize;
+            let rows = m.rows as usize;
+            if m.sel < m.top {
+                m.top = m.sel;
+            } else if m.sel >= m.top + rows {
+                m.top = m.sel + 1 - rows;
+            }
+        }
+    }
+
+    /// Teclas con el menú abierto: devuelve la acción elegida con Enter.
+    pub fn menu_key(&mut self, key: KeyEvent) -> Option<Action> {
+        match key.code {
+            KeyCode::Up => self.menu_move(-1),
+            KeyCode::Down => self.menu_move(1),
+            KeyCode::Enter => return self.menu_take(None),
+            KeyCode::Esc => self.menu = None,
+            _ => {}
+        }
+        None
+    }
+
+    /// Cierra el menú y devuelve la acción elegida: la fila clicada (`row`) o la seleccionada.
+    pub fn menu_take(&mut self, row: Option<usize>) -> Option<Action> {
+        let m = self.menu.take()?;
+        let index = row.map(|r| m.top + r).unwrap_or(m.sel);
+        m.items.get(index).copied()
     }
 
     pub fn handle_manual_key(&mut self, key: KeyEvent) {
@@ -1695,10 +2350,15 @@ impl App {
                 return;
             }
         };
-        let mut added = 0usize;
+        let name = path
+            .file_stem()
+            .map(|n| n.to_string_lossy().trim().to_string())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "Nueva playlist".into());
+        let mut stations: Vec<Station> = Vec::new();
         let mut skipped = 0usize;
         for station in imported {
-            if self.settings.stations.iter().any(|s| {
+            if stations.iter().any(|s| {
                 s.url
                     .trim()
                     .trim_end_matches('/')
@@ -1706,13 +2366,43 @@ impl App {
             }) {
                 skipped += 1;
             } else {
-                self.settings.stations.push(station);
-                added += 1;
+                stations.push(station);
             }
         }
+        let count = stations.len();
+        let unique_name = if self
+            .settings
+            .radio_playlists
+            .iter()
+            .any(|p| p.name.eq_ignore_ascii_case(&name))
+        {
+            let mut suffix = 2usize;
+            loop {
+                let candidate = format!("{name} ({suffix})");
+                if !self
+                    .settings
+                    .radio_playlists
+                    .iter()
+                    .any(|p| p.name.eq_ignore_ascii_case(&candidate))
+                {
+                    break candidate;
+                }
+                suffix += 1;
+            }
+        } else {
+            name
+        };
+        self.settings.radio_playlists.push(RadioPlaylist {
+            name: unique_name.clone(),
+            stations,
+        });
+        self.radio_filter = RadioFilter::Playlists;
+        self.radio_browser_mode = false;
+        self.selected_radio_playlist = Some(self.settings.radio_playlists.len() - 1);
+        self.station_cur.index = 0;
         self.save_settings();
         self.notify(format!(
-            "Radio: {added} emisoras añadidas, {skipped} duplicadas omitidas"
+            "Playlist «{unique_name}»: {count} emisoras importadas, {skipped} duplicadas omitidas"
         ));
     }
 
@@ -1730,6 +2420,66 @@ impl App {
         self.refresh_picker();
     }
 
+    /// Pide confirmación para quitar de la biblioteca la carpeta resaltada en el panel de carpetas.
+    fn ask_remove_folder(&mut self) {
+        if self.view != View::Biblioteca || self.focus != 0 {
+            self.notify("Ve al panel de carpetas de Biblioteca y pulsa X sobre una carpeta");
+            return;
+        }
+        let Some(folder) = self.folders.get(self.folder_cur.index) else {
+            return;
+        };
+        let Some(path) = folder.path.clone() else {
+            self.notify("«Todo» no es una carpeta: elige una carpeta concreta");
+            return;
+        };
+        self.folder_confirm = Some(FolderConfirm {
+            path,
+            name: folder.name.clone(),
+            count: folder.count,
+        });
+    }
+
+    /// Quita una carpeta de la biblioteca sin tocar los archivos del disco: una raíz sale de
+    /// `music_dirs`; una subcarpeta se añade a `excluded_dirs` para que el escaneo la ignore.
+    fn remove_folder_from_library(&mut self, target: PathBuf) {
+        let is_root = self
+            .settings
+            .music_dirs
+            .iter()
+            .any(|root| same_directory(root, &target));
+        if is_root {
+            self.settings
+                .music_dirs
+                .retain(|root| !same_directory(root, &target));
+            self.settings
+                .excluded_dirs
+                .retain(|ex| !crate::dropped::is_within(ex, &target));
+        } else if !self
+            .settings
+            .excluded_dirs
+            .iter()
+            .any(|ex| same_directory(ex, &target))
+        {
+            self.settings.excluded_dirs.push(target.clone());
+        }
+        self.save_settings();
+        match self.library.remove_tracks_under_root(&target) {
+            Ok(count) => {
+                self.reload_library();
+                self.notify(format!(
+                    "Carpeta retirada de la biblioteca: {} · {} canciones. Los archivos siguen en el disco.",
+                    target.display(),
+                    count
+                ));
+            }
+            Err(error) => self.notify(format!(
+                "Se quitó la carpeta de la configuración, pero no se pudo limpiar la biblioteca: {error}"
+            )),
+        }
+        self.start_scan();
+    }
+
     pub fn handle_picker_key(&mut self, key: KeyEvent) -> Vec<Command> {
         use KeyCode::*;
         let Some(mut picker) = self.directory_picker.take() else {
@@ -1739,8 +2489,20 @@ impl App {
             Esc => return Vec::new(),
             Char('s') if picker.purpose == PickerPurpose::MusicFolder => {
                 let selected = picker.current.clone();
-                if !self.settings.music_dirs.contains(&selected) {
-                    self.settings.music_dirs.push(selected.clone());
+                let before = self.settings.excluded_dirs.len();
+                self.settings
+                    .excluded_dirs
+                    .retain(|ex| !same_directory(ex, &selected));
+                let restored = self.settings.excluded_dirs.len() != before;
+                let inside = self
+                    .settings
+                    .music_dirs
+                    .iter()
+                    .any(|root| crate::dropped::is_within(&selected, root));
+                if restored || !inside {
+                    if !inside {
+                        self.settings.music_dirs.push(selected.clone());
+                    }
                     self.save_settings();
                     self.notify(format!(
                         "Carpeta añadida a la biblioteca: {}",
@@ -1753,45 +2515,41 @@ impl App {
                 return Vec::new();
             }
             Char('x') if picker.purpose == PickerPurpose::MusicFolder => {
-                // Primero se intenta quitar la carpeta resaltada en la lista; si no
-                // es una raíz registrada, se prueba la carpeta actual (compatibilidad).
+                // Se quita (solo de la biblioteca, nunca del disco): 1) la raíz resaltada,
+                // 2) una subcarpeta resaltada, 3) la carpeta actual si es raíz, 4) la actual.
                 let highlighted = picker
                     .entries
                     .get(picker.selected)
                     .filter(|p| p.is_dir())
                     .cloned();
-                let selected = highlighted
-                    .filter(|candidate| {
-                        self.settings
-                            .music_dirs
-                            .iter()
-                            .any(|root| same_directory(root, candidate))
+                let is_root = |app: &Self, dir: &Path| {
+                    app.settings
+                        .music_dirs
+                        .iter()
+                        .any(|root| same_directory(root, dir))
+                };
+                let in_library = |app: &Self, dir: &Path| {
+                    app.settings
+                        .music_dirs
+                        .iter()
+                        .any(|root| crate::dropped::is_within(dir, root))
+                };
+                let target = highlighted
+                    .clone()
+                    .filter(|d| is_root(self, d.as_path()))
+                    .or_else(|| {
+                        highlighted
+                            .clone()
+                            .filter(|d| in_library(self, d.as_path()))
                     })
                     .or_else(|| {
-                        self.settings
-                            .music_dirs
-                            .iter()
-                            .find(|root| same_directory(root, &picker.current))
-                            .cloned()
+                        Some(picker.current.clone()).filter(|d| in_library(self, d.as_path()))
                     });
-                if let Some(selected) = selected {
-                    self.settings
-                        .music_dirs
-                        .retain(|root| !same_directory(root, &selected));
-                    self.save_settings();
-                    match self.library.remove_tracks_under_root(&selected) {
-                        Ok(count) => {
-                            self.reload_library();
-                            self.notify(format!("Directorio retirado de la biblioteca: {} · {} canciones retiradas. Los archivos siguen en el disco.", selected.display(), count));
-                        }
-                        Err(error) => self.notify(format!("Se quitó la carpeta de la configuración, pero no se pudo limpiar la biblioteca: {error}")),
-                    }
-                    self.start_scan();
-                } else {
-                    self.notify(
-                        "Selecciona una carpeta que esté agregada a la biblioteca para quitarla",
-                    );
-                }
+                let Some(target) = target else {
+                    self.notify("Selecciona una carpeta de la biblioteca para quitarla");
+                    return Vec::new();
+                };
+                self.remove_folder_from_library(target);
                 return Vec::new();
             }
             Char('s') | Char('x')
@@ -1910,6 +2668,30 @@ impl App {
                 }
                 Err(e) => self.notify(e),
             },
+            InputMode::NewRadioPlaylist => {
+                if text.is_empty() {
+                    self.notify("Escribe un nombre para la playlist de radio");
+                } else if self
+                    .settings
+                    .radio_playlists
+                    .iter()
+                    .any(|p| p.name.eq_ignore_ascii_case(&text))
+                {
+                    self.notify("Ya existe una playlist con ese nombre");
+                } else {
+                    self.settings.radio_playlists.push(RadioPlaylist {
+                        name: text.clone(),
+                        stations: Vec::new(),
+                    });
+                    self.radio_filter = RadioFilter::Playlists;
+                    self.radio_browser_mode = false;
+                    self.selected_radio_playlist = Some(self.settings.radio_playlists.len() - 1);
+                    self.station_cur.index = 0;
+                    self.save_settings();
+                    self.notify(format!("Playlist de radio «{text}» creada"));
+                }
+            }
+            InputMode::RadioAddToPlaylist => self.add_result_to_radio_playlist(&text),
             InputMode::RenameList => match self.selected_list_id() {
                 Some(id) => match self.library.rename_playlist(id, &text) {
                     Ok(()) => {
@@ -2215,7 +2997,14 @@ impl App {
     }
 
     fn export_radio_playlist(&mut self, list_name: &str, format: &str) {
-        let stations: Vec<Station> = if self.radio_browser_mode {
+        let stations: Vec<Station> = if self.radio_filter == RadioFilter::Playlists
+            && self.selected_radio_playlist.is_some()
+        {
+            self.selected_radio_playlist
+                .and_then(|i| self.settings.radio_playlists.get(i))
+                .map(|p| p.stations.clone())
+                .unwrap_or_default()
+        } else if self.radio_browser_mode {
             self.radio_results
                 .iter()
                 .map(|r| {
@@ -2346,11 +3135,89 @@ impl App {
                 .iter()
                 .filter_map(|u| stations.iter().position(|s| &s.url == u))
                 .collect(),
+            RadioFilter::Playlists => Vec::new(),
         }
     }
 
     fn selected_station(&self) -> Option<usize> {
         self.radio_visible().get(self.station_cur.index).copied()
+    }
+
+    fn selected_radio_playlist_station(&self) -> Option<Station> {
+        let list_index = self.selected_radio_playlist?;
+        self.settings
+            .radio_playlists
+            .get(list_index)?
+            .stations
+            .get(self.station_cur.index)
+            .cloned()
+    }
+
+    fn add_result_to_radio_playlist(&mut self, requested_name: &str) {
+        let station = if self.radio_browser_mode {
+            let Some(found) = self.radio_results.get(self.radio_result_cur.index).cloned() else {
+                self.notify("Selecciona primero una emisora de Radio Browser");
+                return;
+            };
+            let mut station = Station::new(found.name, found.url, found.bitrate);
+            station.uuid = found.uuid;
+            station.tags = found.tags;
+            station
+        } else if self.radio_filter == RadioFilter::Playlists {
+            let Some(station) = self.selected_radio_playlist_station() else {
+                self.notify("Selecciona primero una emisora");
+                return;
+            };
+            station
+        } else {
+            let Some(station) = self
+                .selected_station()
+                .and_then(|i| self.settings.stations.get(i))
+                .cloned()
+            else {
+                self.notify("Selecciona primero una emisora");
+                return;
+            };
+            station
+        };
+        let name = requested_name.trim();
+        if name.is_empty() {
+            self.notify("Escribe el nombre de una playlist existente o nueva");
+            return;
+        }
+        let index = match self
+            .settings
+            .radio_playlists
+            .iter()
+            .position(|p| p.name.eq_ignore_ascii_case(name))
+        {
+            Some(i) => i,
+            None => {
+                self.settings.radio_playlists.push(RadioPlaylist {
+                    name: name.to_string(),
+                    stations: Vec::new(),
+                });
+                self.settings.radio_playlists.len() - 1
+            }
+        };
+        let list_name = self.settings.radio_playlists[index].name.clone();
+        let duplicate = self.settings.radio_playlists[index]
+            .stations
+            .iter()
+            .any(|s| {
+                s.url
+                    .trim()
+                    .trim_end_matches('/')
+                    .eq_ignore_ascii_case(station.url.trim().trim_end_matches('/'))
+            });
+        if duplicate {
+            self.notify(format!("«{}» ya estaba en «{}»", station.name, list_name));
+            return;
+        }
+        let station_name = station.name.clone();
+        self.settings.radio_playlists[index].stations.push(station);
+        self.save_settings();
+        self.notify(format!("«{}» añadida a «{}»", station_name, list_name));
     }
 
     /// Emisora en directo que suena ahora, si está en Mis emisoras.
@@ -2363,28 +3230,41 @@ impl App {
     }
 
     fn cycle_radio_section(&mut self) {
+        self.shift_radio_section(1);
+    }
+
+    /// Cambia de pestaña en Radio (Todas · Favoritas · Recientes · Playlists · Explorar), con vuelta.
+    fn shift_radio_section(&mut self, delta: i32) {
+        const NAMES: [&str; 5] = [
+            "Todas las emisoras",
+            "Favoritas ★",
+            "Recientes",
+            "Playlists de radio",
+            "Radio Browser · busca emisoras con /",
+        ];
+        let current = if self.radio_browser_mode {
+            4
+        } else {
+            match self.radio_filter {
+                RadioFilter::All => 0,
+                RadioFilter::Favs => 1,
+                RadioFilter::Recent => 2,
+                RadioFilter::Playlists => 3,
+            }
+        };
+        let next = (current + delta).rem_euclid(5);
         self.station_cur.index = 0;
-        if self.radio_browser_mode {
-            self.radio_browser_mode = false;
-            self.radio_filter = RadioFilter::All;
-            self.notify("Mis emisoras");
-            return;
-        }
-        match self.radio_filter {
-            RadioFilter::All => {
-                self.radio_filter = RadioFilter::Favs;
-                self.notify("Favoritas ★");
-            }
-            RadioFilter::Favs => {
-                self.radio_filter = RadioFilter::Recent;
-                self.notify("Recientes");
-            }
-            RadioFilter::Recent => {
-                self.radio_filter = RadioFilter::All;
-                self.radio_browser_mode = true;
-                self.notify("Radio Browser · busca emisoras con /");
-            }
-        }
+        self.radio_playlist_cur.index = 0;
+        self.selected_radio_playlist = None;
+        self.pending_source = None;
+        self.radio_browser_mode = next == 4;
+        self.radio_filter = match next {
+            1 => RadioFilter::Favs,
+            2 => RadioFilter::Recent,
+            3 => RadioFilter::Playlists,
+            _ => RadioFilter::All,
+        };
+        self.notify(NAMES[next as usize]);
     }
 
     /// Devuelve el índice de la emisora del resultado, añadiéndola a Mis emisoras si falta.
@@ -2426,6 +3306,10 @@ impl App {
         let Some(st) = self.settings.stations.get(index).cloned() else {
             return Vec::new();
         };
+        self.play_station_item(&st)
+    }
+
+    fn play_station_item(&mut self, st: &Station) -> Vec<Command> {
         self.settings.push_recent(&st.url);
         self.save_settings();
         if self.settings.radio_click_count && !st.uuid.is_empty() {
@@ -2441,6 +3325,32 @@ impl App {
     }
 
     fn toggle_station_favorite(&mut self) {
+        if self.view == View::Radio
+            && !self.radio_browser_mode
+            && self.radio_filter == RadioFilter::Playlists
+        {
+            if let Some(list_index) = self.selected_radio_playlist {
+                if let Some(station) = self
+                    .settings
+                    .radio_playlists
+                    .get_mut(list_index)
+                    .and_then(|p| p.stations.get_mut(self.station_cur.index))
+                {
+                    station.fav = !station.fav;
+                    let name = station.name.clone();
+                    let fav = station.fav;
+                    self.save_settings();
+                    self.notify(if fav {
+                        format!("«{name}» marcada como favorita")
+                    } else {
+                        format!("«{name}» quitada de favoritas")
+                    });
+                } else {
+                    self.notify("No hay emisora seleccionada");
+                }
+            }
+            return;
+        }
         let index = if self.view == View::Radio && self.radio_browser_mode {
             match self.radio_results.get(self.radio_result_cur.index).cloned() {
                 Some(found) => {
@@ -2725,6 +3635,20 @@ impl App {
             }
             return Vec::new();
         }
+        if let Some(confirm) = self.folder_confirm.clone() {
+            match action {
+                Play | RemoveFolder => {
+                    self.folder_confirm = None;
+                    self.remove_folder_from_library(confirm.path);
+                }
+                Cancel | Help | Manual | Detach | QuitAll | Downloads => {
+                    self.folder_confirm = None;
+                    self.notify("Carpeta conservada en la biblioteca");
+                }
+                _ => {}
+            }
+            return Vec::new();
+        }
         if self.dl_choice.is_some() {
             match action {
                 Up | Down => {
@@ -2787,6 +3711,10 @@ impl App {
                 self.dl_scroll = 0;
                 Vec::new()
             }
+            RemoveFolder => {
+                self.ask_remove_folder();
+                Vec::new()
+            }
             ManageMusicFolders => {
                 self.set_view(View::Biblioteca);
                 self.open_music_folder_picker();
@@ -2799,7 +3727,14 @@ impl App {
                 Vec::new()
             }
             Cancel => {
-                if self.view == View::Podcasts && self.podcast_browser {
+                if self.view == View::Radio
+                    && self.radio_filter == RadioFilter::Playlists
+                    && self.selected_radio_playlist.is_some()
+                {
+                    self.selected_radio_playlist = None;
+                    self.station_cur.index = 0;
+                    self.pending_source = None;
+                } else if self.view == View::Podcasts && self.podcast_browser {
                     if self.podcast_section == PodcastSection::Categories && self.category_open {
                         self.category_open = false;
                         self.shows.clear();
@@ -2922,7 +3857,14 @@ impl App {
                 Vec::new()
             }
             AddToList => {
-                self.add_to_list();
+                if self.view == View::Radio {
+                    self.input = Some(Input {
+                        mode: InputMode::RadioAddToPlaylist,
+                        text: String::new(),
+                    });
+                } else {
+                    self.add_to_list();
+                }
                 Vec::new()
             }
             Mark => {
@@ -2936,11 +3878,18 @@ impl App {
                 Vec::new()
             }
             NewList => {
-                self.set_view(View::Listas);
-                self.input = Some(Input {
-                    mode: InputMode::NewList,
-                    text: String::new(),
-                });
+                if self.view == View::Radio {
+                    self.input = Some(Input {
+                        mode: InputMode::NewRadioPlaylist,
+                        text: String::new(),
+                    });
+                } else {
+                    self.set_view(View::Listas);
+                    self.input = Some(Input {
+                        mode: InputMode::NewList,
+                        text: String::new(),
+                    });
+                }
                 Vec::new()
             }
             RenameList => {
@@ -2965,10 +3914,20 @@ impl App {
             }
             ExportM3u => {
                 if self.view == View::Radio {
-                    self.input = Some(Input {
-                        mode: InputMode::ExportRadioName,
-                        text: String::new(),
-                    });
+                    if self.radio_filter == RadioFilter::Playlists
+                        && self.selected_radio_playlist.is_none()
+                    {
+                        self.notify("Abre una playlist de radio para exportarla");
+                    } else {
+                        self.input = Some(Input {
+                            mode: InputMode::ExportRadioName,
+                            text: self
+                                .selected_radio_playlist
+                                .and_then(|i| self.settings.radio_playlists.get(i))
+                                .map(|p| p.name.clone())
+                                .unwrap_or_default(),
+                        });
+                    }
                 } else if self.view == View::Listas {
                     self.input = Some(Input {
                         mode: InputMode::ExportList,
@@ -3002,6 +3961,9 @@ impl App {
                 } else if self.view == View::Podcasts && self.podcast_browser {
                     self.shift_podcast_browser(1);
                     Vec::new()
+                } else if self.view == View::Radio {
+                    self.shift_radio_section(1);
+                    Vec::new()
                 } else if self.horizontal_view() {
                     self.navigate_h(1)
                 } else {
@@ -3020,6 +3982,9 @@ impl App {
                     Vec::new()
                 } else if self.view == View::Podcasts && self.podcast_browser {
                     self.shift_podcast_browser(-1);
+                    Vec::new()
+                } else if self.view == View::Radio {
+                    self.shift_radio_section(-1);
                     Vec::new()
                 } else if self.horizontal_view() {
                     self.navigate_h(-1)
@@ -3256,6 +4221,32 @@ impl App {
     }
 
     fn move_queue(&mut self, up: bool) -> Vec<Command> {
+        if self.view == View::Listas && self.focus == 1 {
+            let Some(id) = self.selected_list_id() else {
+                self.notify("Favoritas no tiene un orden editable");
+                return Vec::new();
+            };
+            let Some(track_index) = self.list_tracks.get(self.list_track_cur.index).copied() else {
+                return Vec::new();
+            };
+            let track_id = self.tracks[track_index].id;
+            match self.library.move_playlist_track(id, track_id, up) {
+                Ok(moved) => {
+                    if moved {
+                        self.refresh_list_tracks();
+                        self.list_track_cur.index = if up {
+                            self.list_track_cur.index.saturating_sub(1)
+                        } else {
+                            (self.list_track_cur.index + 1)
+                                .min(self.list_tracks.len().saturating_sub(1))
+                        };
+                        self.list_track_cur.sync(self.list_tracks.len());
+                    }
+                }
+                Err(e) => self.notify(e),
+            }
+            return Vec::new();
+        }
         if !matches!(self.view, View::Cola | View::Inicio) {
             return Vec::new();
         }
@@ -3286,7 +4277,8 @@ impl App {
                 self.album_tab = (self.album_tab + 1) % ALBUM_TABS.len();
                 self.grid_sel = 0;
             }
-            View::Biblioteca | View::Listas | View::Podcasts => self.focus = (self.focus + 1) % 2,
+            View::Listas => self.focus = (self.focus + 1) % 3,
+            View::Biblioteca | View::Podcasts => self.focus = (self.focus + 1) % 2,
             View::Busqueda => {
                 self.input = Some(Input {
                     mode: InputMode::Search,
@@ -3325,19 +4317,31 @@ impl App {
                     }
                 }
             }
-            View::Listas => {
-                if self.focus == 0 {
-                    let n = self.list_len();
-                    self.list_cur.step(n, delta);
+            View::Listas => match self.focus {
+                0 => {
+                    self.list_cur.step(self.list_len(), delta);
                     self.pending_delete = None;
+                    self.list_track_cur.index = 0;
                     self.refresh_list_tracks();
-                } else {
-                    self.menu_cur.step(LIST_MENU.len(), delta);
                 }
-            }
+                1 => self.list_track_cur.step(self.list_tracks.len(), delta),
+                _ => self.menu_cur.step(LIST_MENU.len(), delta),
+            },
             View::Radio => {
                 if self.radio_browser_mode {
                     self.radio_result_cur.step(self.radio_results.len(), delta);
+                } else if self.radio_filter == RadioFilter::Playlists
+                    && self.selected_radio_playlist.is_none()
+                {
+                    self.radio_playlist_cur
+                        .step(self.settings.radio_playlists.len(), delta);
+                } else if self.radio_filter == RadioFilter::Playlists {
+                    let n = self
+                        .selected_radio_playlist
+                        .and_then(|i| self.settings.radio_playlists.get(i))
+                        .map(|p| p.stations.len())
+                        .unwrap_or(0);
+                    self.station_cur.step(n, delta);
                 } else {
                     let n = self.radio_visible().len();
                     self.station_cur.step(n, delta);
@@ -3452,14 +4456,23 @@ impl App {
                 Some(t) => self.replace_with(&t, 0),
                 None => Vec::new(),
             },
-            View::Listas => {
-                if self.focus == 0 {
+            View::Listas => match self.focus {
+                0 => {
                     let t = self.list_tracks.clone();
                     self.replace_with(&t, 0)
-                } else {
-                    self.run_list_menu()
                 }
-            }
+                1 => self
+                    .list_tracks
+                    .get(self.list_track_cur.index)
+                    .map(|i| {
+                        vec![Command::Replace {
+                            items: vec![self.tracks[*i].to_item()],
+                            start: 0,
+                        }]
+                    })
+                    .unwrap_or_default(),
+                _ => self.run_list_menu(),
+            },
             View::Radio => {
                 if self.radio_browser_mode {
                     let Some(found) = self.radio_results.get(self.radio_result_cur.index).cloned()
@@ -3467,13 +4480,26 @@ impl App {
                         return Vec::new();
                     };
                     let index = self.station_from_result(&found, false);
-                    self.notify(format!("«{}» lista y añadida a Mis emisoras", found.name));
+                    self.notify(format!("«{}» añadida a Todas las emisoras", found.name));
                     self.play_station(index)
-                } else {
-                    match self.selected_station() {
-                        Some(i) => self.play_station(i),
-                        None => Vec::new(),
+                } else if self.radio_filter == RadioFilter::Playlists
+                    && self.selected_radio_playlist.is_none()
+                {
+                    if self.settings.radio_playlists.is_empty() {
+                        self.notify("No hay playlists: pulsa Ctrl+N para crear o i para importar");
+                    } else {
+                        self.selected_radio_playlist = Some(self.radio_playlist_cur.index);
+                        self.station_cur.index = 0;
                     }
+                    Vec::new()
+                } else if self.radio_filter == RadioFilter::Playlists {
+                    self.selected_radio_playlist_station()
+                        .map(|st| self.play_station_item(&st))
+                        .unwrap_or_default()
+                } else {
+                    self.selected_station()
+                        .map(|i| self.play_station(i))
+                        .unwrap_or_default()
                 }
             }
             View::Podcasts if self.podcast_browser => {
@@ -3555,6 +4581,12 @@ impl App {
                 .get(self.grid_sel)
                 .map(|g| g.tracks.clone())
                 .unwrap_or_default(),
+            View::Listas if self.focus == 1 => self
+                .list_tracks
+                .get(self.list_track_cur.index)
+                .copied()
+                .into_iter()
+                .collect(),
             View::Listas if self.focus == 0 => self.list_tracks.clone(),
             _ => Vec::new(),
         };
@@ -3577,6 +4609,31 @@ impl App {
                 }
             }
             View::Listas => {
+                if self.focus == 1 {
+                    let Some(track_index) =
+                        self.list_tracks.get(self.list_track_cur.index).copied()
+                    else {
+                        return Vec::new();
+                    };
+                    let track_id = self.tracks[track_index].id;
+                    if let Some(id) = self.selected_list_id() {
+                        match self.library.remove_from_playlist(id, track_id) {
+                            Ok(()) => {
+                                self.refresh_list_tracks();
+                                self.notify("Pista quitada de la playlist; archivo conservado");
+                            }
+                            Err(e) => self.notify(e),
+                        }
+                    } else {
+                        if let Err(e) = self.library.set_favorite(track_id, false) {
+                            self.notify(e);
+                        }
+                        self.favorites = self.library.favorites().unwrap_or_default();
+                        self.refresh_list_tracks();
+                        self.notify("Pista quitada de Favoritas; archivo conservado");
+                    }
+                    return Vec::new();
+                }
                 let Some(id) = self.selected_list_id() else {
                     self.notify("«Favoritas» no se puede eliminar; usa f para quitar pistas");
                     return Vec::new();
@@ -3601,17 +4658,70 @@ impl App {
                 Vec::new()
             }
             View::Radio => {
-                let Some(st) = self
-                    .selected_station()
-                    .and_then(|i| self.settings.stations.get(i))
-                    .cloned()
-                else {
+                if self.radio_filter == RadioFilter::Playlists
+                    && self.selected_radio_playlist.is_none()
+                {
+                    let Some(i) = self
+                        .settings
+                        .radio_playlists
+                        .get(self.radio_playlist_cur.index)
+                        .map(|_| self.radio_playlist_cur.index)
+                    else {
+                        return Vec::new();
+                    };
+                    let name = self.settings.radio_playlists[i].name.clone();
+                    let token = format!("playlist:{i}");
+                    if self.pending_source.as_deref() == Some(token.as_str()) {
+                        self.settings.radio_playlists.remove(i);
+                        self.radio_playlist_cur.index = self
+                            .radio_playlist_cur
+                            .index
+                            .min(self.settings.radio_playlists.len().saturating_sub(1));
+                        self.pending_source = None;
+                        self.save_settings();
+                        self.notify(format!(
+                            "Playlist «{name}» eliminada; las demás listas no se modificaron"
+                        ));
+                    } else {
+                        self.pending_source = Some(token);
+                        self.notify(format!(
+                            "Pulsa x otra vez para eliminar la playlist «{name}»"
+                        ));
+                    }
+                    return Vec::new();
+                }
+                let selected = if self.radio_filter == RadioFilter::Playlists {
+                    self.selected_radio_playlist_station()
+                } else {
+                    self.selected_station()
+                        .and_then(|i| self.settings.stations.get(i))
+                        .cloned()
+                };
+                let Some(st) = selected else {
                     return Vec::new();
                 };
                 if self.radio_filter == RadioFilter::Recent && !self.radio_browser_mode {
                     self.settings.recent_stations.retain(|u| u != &st.url);
                     self.save_settings();
                     self.notify(format!("«{}» quitada del historial", st.name));
+                } else if self.radio_filter == RadioFilter::Playlists {
+                    let Some(i) = self.selected_radio_playlist else {
+                        return Vec::new();
+                    };
+                    if self.pending_source.as_deref() == Some(st.url.as_str()) {
+                        self.settings.radio_playlists[i]
+                            .stations
+                            .retain(|s| s.url != st.url);
+                        self.pending_source = None;
+                        self.save_settings();
+                        self.notify(format!("«{}» quitada de la playlist", st.name));
+                    } else {
+                        self.pending_source = Some(st.url);
+                        self.notify(format!(
+                            "Pulsa x otra vez para quitar «{}» de esta playlist",
+                            st.name
+                        ));
+                    }
                 } else if self.pending_source.as_deref() == Some(st.url.as_str()) {
                     self.pending_source = None;
                     self.settings.stations.retain(|s| s.url != st.url);

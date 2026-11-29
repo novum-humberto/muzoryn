@@ -35,8 +35,9 @@ Dentro de la app: `?` o `F1` muestran la ayuda de atajos y `H` abre el manual in
 |---|---|
 | `a` | Añadir a la cola |
 | `f` | Favorito |
-| `x` o `Supr` | Quitar |
-| `Alt+↑` / `Alt+↓` | Mover en la cola |
+| `x` o `Supr` | Quitar (en Listas: pista de la playlist, sin borrar el archivo; en Favoritas, solo la marca) |
+| `X` | En el panel de carpetas de Biblioteca: quitar la carpeta de la biblioteca (pide confirmación; no borra archivos) |
+| `Alt+↑` / `Alt+↓` | Mover en la cola · en **Listas**, mover la pista seleccionada dentro de la playlist (el orden se guarda) |
 | `Ctrl+X` | Vaciar la cola |
 | `m` / `M` | Marcar o desmarcar / quitar todas las marcas |
 | `l` | Añadir lo marcado (o lo seleccionado) a la lista elegida |
@@ -47,16 +48,23 @@ Dentro de la app: `?` o `F1` muestran la ayuda de atajos y `H` abre el manual in
 | `s` / `x` | En el explorador de *Añadir/Quitar carpeta/canción* (Listas → Acciones): añade (`s`) o quita (`x`) la carpeta o canción resaltada |
 | `u` | Actualizar biblioteca / feed |
 | `Alt+M` | Gestionar carpetas de música |
+| `Tab` | En **Listas**: alterna entre playlists · pistas · acciones |
 
 ## Radio y podcasts
 | Atajo | Acción |
 |---|---|
+| `Tab` · `←`/`→` | En Radio: recorren *Todas → Favoritas → Recientes → Playlists → Explorar* (`←`/`→` en ambos sentidos, con vuelta al final) |
+| `Ctrl+N` · `i` · `Ctrl+E` | En Radio: crear playlist · importar archivo como playlist · exportar |
+| `l` | En Radio (Todas o Radio Browser): añadir la emisora a una playlist existente o crear una nueva |
 | `a` o `Ctrl+A` | Añadir emisora o feed por URL |
 | `f` | Favorita ★ (Radio) / suscribirse (directorio de podcasts) |
 | `Ctrl+B` | Abrir el directorio de podcasts |
 | `d` | Descargar episodio (o todos los marcados) |
 | `D` | Descargar el canal completo |
 | `Ctrl+D` o `F3` | Gestor de descargas |
+
+## Mouse
+Todo lo anterior también se alcanza con el mouse: clic, doble clic, rueda y **clic derecho** (menú contextual de acciones). Detalle en [Mouse y arrastrar y soltar](mouse.md).
 
 ## Salir
 | Atajo | Acción |

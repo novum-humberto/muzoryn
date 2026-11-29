@@ -16,20 +16,54 @@ En el **primer inicio** se abre este navegador para que elijas tu música; despu
 | `Enter` | Entrar en la carpeta |
 | `Backspace` | Subir al directorio padre |
 | `s` | **Añadir** la carpeta actual a la biblioteca |
-| `x` | **Quitar** la raíz seleccionada o actual de la biblioteca |
+| `x` | **Quitar** de la biblioteca la carpeta resaltada, sea una raíz o una subcarpeta (las subcarpetas se guardan en `excluded_dirs`) |
 | `Esc` | Cerrar |
 
 - Puedes recorrer todo el sistema de archivos, incluidos `/media`, `/mnt` y `/run/media`, para localizar memorias USB y discos externos.
 - **Quitar una carpeta no borra nada del disco:** MUZORYN solo elimina del índice esas pistas, sus favoritos y sus referencias en listas. Una carpeta con nombre parecido no se ve afectada.
-- Las rutas se guardan en `music_dirs`; también puedes editarlas a mano.
+- Las rutas se guardan en `music_dirs`; también puedes editarlas a mano. `s` sobre una carpeta quitada (o soltarla de nuevo desde el gestor de archivos) la vuelve a incluir.
+
+### Quitar una carpeta desde la vista Biblioteca
+En el panel de carpetas de **Biblioteca (2)**:
+
+- **Teclado:** `X` (mayúscula) sobre una carpeta abre un cartel de confirmación; `Enter` o `X` la quitan y `Esc` cancela.
+- **Mouse:** clic derecho sobre la carpeta → *Quitar carpeta de la biblioteca (no del disco)*, y después clic en **[ Quitar ]** o **[ Cancelar ]**.
+
+Los archivos **no se borran del disco**.
+
+### Qué pasa al actualizar (`u`)
+Se retiran de la biblioteca las pistas de carpetas que ya no existen o quedaron vacías, también si estaban en listas. Solo se **protegen** las raíces de discos externos desconectados (`/run/media`, `/media`, `/mnt`), para que tus listas no pierdan canciones solo por desenchufar un USB.
 
 ## Navegar y buscar
+> 🖱️ Todas las vistas aceptan mouse (clic, doble clic, rueda y clic derecho) y arrastrar y soltar música desde el gestor de archivos: ver [Mouse](mouse.md).
+
 - **Biblioteca (2):** árbol de carpetas a cualquier profundidad con contador de pistas.
 - **Búsqueda (3):** canciones, álbumes y artistas a la vez.
 - **Álbumes (5):** cuadrícula con portadas; pestañas Álbumes / Artistas / Géneros.
 
-## Listas (6)
-Favoritas y listas propias. `Ctrl+N` crea, `F2` renombra, `x` quita.
+## Listas (6) · playlists locales
+
+La vista **Listas** administra tus playlists **sin cargarlas antes en la cola**. Se divide en **tres zonas** y `Tab` recorre el foco entre ellas.
+
+<div align="center">
+<img src="capturas/novedades-7.1/listas-tres-paneles.png" alt="Vista Listas con tres paneles: Playlists, pistas de la playlist y Acciones" width="100%">
+<br><sub>Listas · <b>Playlists</b> (izquierda) · <b>pistas</b> de la lista elegida (centro) · <b>Acciones</b> (derecha)</sub>
+</div>
+
+| Zona | Qué muestra | Teclas |
+|---|---|---|
+| **1 · Playlists** | «Favoritas» y tus listas, con su número de pistas | `↑`/`↓` eligen · `Enter` reproduce la lista completa · `Ctrl+N` nueva · `F2` renombra · `x` elimina · `i` importa · `Ctrl+E` exporta |
+| **2 · Pistas** | El contenido de la lista elegida, que se actualiza al moverte por las playlists | `↑`/`↓` navegan · `Enter` **reproduce solo esa pista** · `x` la quita de la lista · `Alt+↑`/`Alt+↓` la mueven y **guardan el orden** |
+| **3 · Acciones** | Crear lista · Editar nombre · Eliminar · Importar lista · Exportar lista · Añadir carpeta/canción · Quitar carpeta/canción | `↑`/`↓` eligen · `Enter` ejecuta |
+
+Cosas que conviene saber:
+
+- **Navegación independiente:** puedes recorrer y reproducir pistas de una playlist sin tocar la cola ni cargar la lista entera. `Enter` sobre una pista **reemplaza la cola por esa única pista** y la reproduce; `Enter` en la zona de playlists reproduce la lista completa.
+- **Quitar no borra archivos:** `x` sobre una pista solo la saca de la playlist. En **Favoritas** quita únicamente la marca de favorito.
+- **Reordenar:** `Alt+↑` / `Alt+↓` mueven la pista seleccionada y el orden queda guardado en la base de datos (SQLite) entre sesiones. **Favoritas** no tiene un orden editable y avisa si lo intentas.
+- **Mouse:** clic para elegir playlist, pista o acción; doble clic para reproducir; clic derecho abre el menú contextual (Reproducir, Añadir a la cola, Nueva/Renombrar lista, Quitar, Subir/Bajar, Importar/Exportar). Ver [Mouse](mouse.md).
+- **Arrastrar y soltar:** suelta canciones o carpetas desde tu gestor de archivos para añadirlas a la playlist elegida. Ver [Mouse y arrastrar y soltar](mouse.md#arrastrar-y-soltar-archivos-y-carpetas).
+
 
 ### Selección múltiple
 1. En **Listas (6)** elige la lista destino.

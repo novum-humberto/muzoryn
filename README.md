@@ -6,15 +6,15 @@
 
 <img src="docs/icon.png" alt="Icono de MUZORYN" width="120">
 
-### Un reproductor de música para la terminal, rápido, bonito y 100 % controlable con el teclado
+### Un reproductor de música para la terminal, rápido y bonito · teclado y mouse en desarrollo beta
 
-![Versión](https://img.shields.io/badge/versi%C3%B3n-7.0.1-8F6BFF?style=for-the-badge)
+![Versión](https://img.shields.io/badge/versi%C3%B3n-7.1.0-8F6BFF?style=for-the-badge)
 ![Rust](https://img.shields.io/badge/Rust-%E2%89%A5%201.82-F5B14A?style=for-the-badge&logo=rust&logoColor=white)
 ![Plataforma](https://img.shields.io/badge/Linux-soportado-27D7F2?style=for-the-badge&logo=linux&logoColor=white)
 ![Licencia](https://img.shields.io/badge/licencia-MIT-3EE08F?style=for-the-badge)
-![Tests](https://img.shields.io/badge/tests-178%20OK-3EE08F?style=for-the-badge)
+![Mouse](https://img.shields.io/badge/mouse-soportado-27D7F2?style=for-the-badge)
 
-**[⚡ Instalar](#-instalación-paso-a-paso) · [🔄 Actualizar](#-actualizar-desde-una-versión-anterior) · [🎧 Primer uso](#-tu-primera-canción-en-3-minutos) · [🖥️ Terminales](#️-configura-tu-terminal) · [🆕 Novedades](#-novedades-de-70) · [📸 Capturas](#-galería-de-capturas) · [⌨️ Atajos](#️-chuleta-de-atajos) · [📘 Documentación](docs/README.md) · [🩺 Comprobar](#-comprueba-que-todo-funciona) · [🆘 Problemas](#-solución-de-problemas)**
+**[⚡ Instalar](#-instalación-paso-a-paso) · [🔄 Actualizar](#-actualizar-desde-una-versión-anterior) · [🎧 Primer uso](#-tu-primera-canción-en-3-minutos) · [🖥️ Terminales](#️-configura-tu-terminal) · [🆕 Novedades](#-novedades-desde-691-pro-70--71) · [🖱️ Mouse](#️-mouse-y-arrastrar-y-soltar) · [📸 Capturas](#-galería-de-capturas) · [⌨️ Atajos](#️-chuleta-de-atajos) · [📘 Documentación](docs/README.md) · [🩺 Comprobar](#-comprueba-que-todo-funciona) · [🆘 Problemas](#-solución-de-problemas)**
 
 </div>
 
@@ -22,7 +22,7 @@
 
 ## 📖 ¿Qué es MUZORYN?
 
-MUZORYN es un reproductor de música que **vive dentro de la terminal** (la ventana negra de comandos). No necesitas ratón: todo se maneja con el teclado, es muy ligero y se ve genial.
+MUZORYN es un reproductor de música que **vive dentro de la terminal** (la ventana negra de comandos). Se maneja **con el teclado** (todo tiene atajo) y, si prefieres, **también con el mouse**: clic, doble clic, rueda, menú contextual y arrastrar y soltar música. Es muy ligero y se ve genial.
 
 > 🧒 **¿Eres novato?** Este README está pensado para ti. Cada sección te lleva de la mano. Si algo no se entiende, abre un *issue* y lo mejoramos.
 
@@ -30,12 +30,6 @@ MUZORYN es un reproductor de música que **vive dentro de la terminal** (la vent
 <img src="docs/capturas/vista-completa.png" alt="MUZORYN en Kitty: vista completa con espectro en vivo" width="100%">
 <br>
 <sub>📸 Captura real en Kitty · tema <b>Cyberpunk</b> · vista completa con espectro</sub>
-</div>
-
-<div align="center">
-<img src="docs/interfaz.png" alt="Diseño de referencia de la interfaz con las 12 vistas" width="100%">
-<br>
-<sub>🎨 <b>Imagen de diseño de referencia</b> de las 12 vistas. Fue creada con el nombre antiguo del proyecto («Sonora»); la aplicación actual se llama <b>MUZORYN</b> y respeta esta distribución.</sub>
 </div>
 
 ### ✨ Lo que puedes hacer
@@ -49,7 +43,11 @@ MUZORYN es un reproductor de música que **vive dentro de la terminal** (la vent
 | 🎚️ | **Ecualizador de 10 bandas** | Presets, ReplayGain y crossfade |
 | 📊 | **10 visualizadores** | Espectro calculado del audio real que suena |
 | 📝 | **Letras sincronizadas** | Con archivos `.lrc` |
-| 🗂️ | **Listas** | Importa/exporta M3U, M3U8, PLS, TOML, XSPF y HTML; emisoras en M3U/M3U8, PLS, XSPF y JSON |
+| 🗂️ | **Playlists locales** | Navega y reproduce pistas sueltas, quita sin borrar archivos y reordénalas con `Alt+↑↓`; importa/exporta M3U, M3U8, PLS, TOML, XSPF y HTML |
+| 📻 | **Playlists de radio** | Listas de emisoras independientes; importa M3U/M3U8, PLS, XSPF y JSON como lista aparte |
+| 🖱️ | **Mouse** | Clic, doble clic, rueda, barras de progreso y volumen, menú contextual con clic derecho |
+| 📥 | **Arrastrar y soltar** | Suelta archivos o carpetas desde tu gestor de archivos |
+| 🎛️ | **MPRIS 2** | `playerctl`, teclas multimedia y widgets del escritorio |
 | 🎨 | **12 temas de color** | Cámbialos al vuelo con una tecla |
 | 🧩 | **Daemon estilo MOC** | Cierra la ventana y la música sigue sonando |
 | 🖼️ | **Carátulas reales** | En alta resolución en terminales compatibles |
@@ -57,9 +55,28 @@ MUZORYN es un reproductor de música que **vive dentro de la terminal** (la vent
 
 ---
 
-## 🆕 Novedades de 7.0
+## 🆕 Novedades desde 6.9.1-Pro (7.0 → 7.1)
 
-> Resumen de lo nuevo desde la **6.9.1-Pro** (la última versión publicada) hasta la **7.0.1**. El detalle completo está en [CHANGELOG.md](CHANGELOG.md) y en la [documentación](docs/README.md).
+> Resumen de lo nuevo desde la **6.9.1-Pro** (la última versión publicada hasta ahora). El detalle está en [CHANGELOG.md](CHANGELOG.md) y en la [documentación](docs/README.md).
+
+### 🖱️ Mouse y arrastrar y soltar (nuevo en 7.1)
+
+<div align="center">
+<img src="docs/capturas/novedades-7.1/mouse-menu-carpeta.png" alt="Menú contextual con clic derecho sobre una carpeta de la Biblioteca" width="100%">
+<br><sub>Clic derecho en Biblioteca: menú de acciones, incluida <i>Quitar carpeta de la biblioteca (no del disco)</i></sub>
+</div>
+
+| | Novedad | Cómo se usa | Más |
+|---|---|---|---|
+| 🖱️ | **Mouse en todas las vistas** | Clic selecciona, doble clic reproduce/abre, rueda mueve la selección (sobre el reproductor, el volumen) | [Mouse](docs/mouse.md) |
+| 📋 | **Menú contextual** | Clic derecho abre las acciones de la vista (y las comunes: detener, buscar, ayuda, salir…) | [Mouse](docs/mouse.md#menú-contextual-clic-derecho) |
+| 📥 | **Arrastrar y soltar** | Suelta archivos o carpetas: a la biblioteca, a la cola o a la playlist elegida | [Mouse](docs/mouse.md#arrastrar-y-soltar-archivos-y-carpetas) |
+| 🗂️ | **Playlists locales en tres zonas** | Playlists · pistas · acciones con `Tab`; `Enter` reproduce una pista suelta, `x` la quita (sin borrar el archivo), `Alt+↑↓` reordena | [Listas](docs/biblioteca-y-listas.md#listas-6--playlists-locales) |
+| 📻 | **Radio con flechas** | `←`/`→` recorren Todas, Favoritas, Recientes, Playlists y Explorar | [Radio](docs/radio.md) |
+| 📁 | **Quitar carpetas de la biblioteca** | `X` sobre una carpeta (o clic derecho) con confirmación; los archivos no se borran | [Biblioteca](docs/biblioteca-y-listas.md) |
+| 🎛️ | **MPRIS 2 por defecto** | `playerctl` y teclas multimedia sin configurar nada | [Daemon](docs/daemon-y-control.md) |
+
+### 📦 Novedades de 7.0
 
 <div align="center">
 <img src="docs/capturas/novedades-7.0/descargas-gestor.png" alt="Gestor de descargas (Ctrl+D) con barra TOTAL, canal completo y cola" width="100%">
@@ -70,25 +87,51 @@ MUZORYN es un reproductor de música que **vive dentro de la terminal** (la vent
 | | Novedad | Cómo se usa | Más |
 |---|---|---|---|
 | ⬇️ | **Gestor de descargas** | <kbd>Ctrl</kbd>+<kbd>D</kbd> o <kbd>F3</kbd> abre la ventana; <kbd>↑</kbd>/<kbd>↓</kbd> eligen, <kbd>←</kbd>/<kbd>→</kbd> ajustan el máximo (1–8), <kbd>x</kbd> cancela | [Descargas](docs/descargas.md) |
-| ☑️ | **Marcar episodios** | En Podcasts → Episodios: <kbd>m</kbd> marca (✓), <kbd>M</kbd> quita marcas, <kbd>d</kbd> descarga las marcadas. Con 2 o más marcadas elige **en paralelo** o **en cola** | [Podcasts](docs/podcasts.md) |
-| 📦 | **Canal completo** | <kbd>D</kbd> descarga todos los episodios que falten (confirma pulsando <kbd>D</kbd> otra vez); comparte cola y límite con <kbd>d</kbd> | [Descargas](docs/descargas.md) |
-| 📶 | **Descargas más robustas** | Reintentos (hasta 3), límites de tiempo y velocidad mínima, nombres repetidos sin pisarse (`Título [hash].ext`) | [Descargas](docs/descargas.md) |
-| ▶️ | **Streaming de podcasts con búfer** | Se reproduce sin bajar el episodio entero y se reanuda con HTTP Range si se corta | [Podcasts](docs/podcasts.md) |
-| 📁 | **Carpetas de música desde la interfaz** | <kbd>Alt</kbd>+<kbd>M</kbd>: <kbd>Enter</kbd> entra, <kbd>s</kbd> añade, <kbd>x</kbd> quita, <kbd>Backspace</kbd> sube. Funciona con USB y discos externos | [Biblioteca y listas](docs/biblioteca-y-listas.md) |
-| 📻 | **Importar y exportar emisoras** | En Radio: <kbd>i</kbd> importa (M3U/M3U8, PLS, XSPF, JSON) y <kbd>Ctrl</kbd>+<kbd>E</kbd> exporta | [Radio](docs/radio.md) |
-| 🗂️ | **Listas: añadir/quitar carpetas y canciones; exportar con nombre y extensión** | En Listas, <kbd>Ctrl</kbd>+<kbd>E</kbd> pide nombre y extensión; *Acciones* → *Añadir/Quitar carpeta/canción* | [Biblioteca y listas](docs/biblioteca-y-listas.md) |
-| 🗂️ | **PLS en listas musicales** | Nuevo formato de importación/exportación (guarda el nombre de la lista) | [Biblioteca y listas](docs/biblioteca-y-listas.md) |
-| 🪝 | **Hooks seguros** | `muzoryn hooks list\|add\|remove\|restore`, confianza de permisos, cuarentena y límite de 30 s | [Hooks](docs/hooks.md) |
-| 🔒 | **Seguridad** | Redirecciones controladas (sin HTTPS→HTTP), instalador de Rust verificado con SHA-256, cierre ordenado del daemon | [Seguridad](docs/seguridad.md) |
-| ⚡ | **Daemon más ligero** | El estado ya no se reenvía si no cambia: 100 ms sonando, 250 ms en pausa | [Daemon](docs/daemon-y-control.md) |
-| 🧪 | **Más pruebas** | 178 pruebas automáticas y scripts de verificación | [Desarrollo](docs/desarrollo.md) |
+| ☑️ | **Marcar episodios** | <kbd>m</kbd> marca (✓), <kbd>M</kbd> quita marcas, <kbd>d</kbd> descarga las marcadas, en paralelo o en cola | [Podcasts](docs/podcasts.md) |
+| 📦 | **Canal completo** | <kbd>D</kbd> descarga los episodios que falten (confirma con <kbd>D</kbd> otra vez) | [Descargas](docs/descargas.md) |
+| 📶 | **Descargas más robustas** | Reintentos (hasta 3), límites de tiempo y velocidad, nombres repetidos sin pisarse | [Descargas](docs/descargas.md) |
+| ▶️ | **Streaming de podcasts con búfer** | Reproduce sin bajar el episodio entero y reanuda con HTTP Range | [Podcasts](docs/podcasts.md) |
+| 📁 | **Carpetas de música desde la interfaz** | <kbd>Alt</kbd>+<kbd>M</kbd>: <kbd>Enter</kbd> entra, <kbd>s</kbd> añade, <kbd>x</kbd> quita; USB y discos externos | [Biblioteca y listas](docs/biblioteca-y-listas.md) |
+| 📻 | **Playlists de radio independientes** | Importa M3U/M3U8, PLS, XSPF o JSON como lista separada; <kbd>Ctrl</kbd>+<kbd>N</kbd> crea, <kbd>l</kbd> añade, <kbd>Ctrl</kbd>+<kbd>E</kbd> exporta | [Radio](docs/radio.md) |
+| 🗂️ | **Listas: añadir/quitar carpetas y canciones; exportar con nombre y extensión; PLS** | *Acciones* → *Añadir/Quitar carpeta/canción*; <kbd>Ctrl</kbd>+<kbd>E</kbd> pide nombre y extensión | [Biblioteca y listas](docs/biblioteca-y-listas.md) |
+| 🪝 | **Hooks seguros** | `muzoryn hooks list\|add\|remove\|restore`, cuarentena y límite de 30 s | [Hooks](docs/hooks.md) |
+| 🔒 | **Seguridad** | Redirecciones controladas, instalador de Rust verificado con SHA-256, cierre ordenado del daemon | [Seguridad](docs/seguridad.md) |
+| ⚡ | **Daemon más ligero** | El estado no se reenvía si no cambia: 100 ms sonando, 250 ms en pausa | [Daemon](docs/daemon-y-control.md) |
 
 ## 📸 Galería de capturas
 
-> Las capturas de la sección general son de la **6.9.1-Pro** en **Kitty**; las de «Novedades 7.0» son de la **7.0** en **foot** con el tema **Gruvbox**. Haz clic en cada pestaña para desplegarla.
+> Las capturas generales son de la **6.9.1-Pro** en **Kitty**; las de «Novedades 7.0» y «7.1» son de **foot** (temas Gruvbox, Nocturne y Matrix). Haz clic en cada pestaña para desplegarla.
 
 <details open>
-<summary><b>🆕 Novedades 7.0</b> · carpetas, Radio Browser, importación, podcasts y descargas</summary>
+<summary><b>🆕 Novedades 7.1</b> · mouse, playlists locales y arrastrar y soltar</summary>
+<br>
+
+**🗂️ Listas: tres zonas** (playlists · pistas · acciones)
+
+<img src="docs/capturas/novedades-7.1/listas-tres-paneles.png" alt="Vista Listas con tres paneles" width="100%">
+
+**📥 Arrastrar y soltar** una canción o una carpeta desde el gestor de archivos
+
+<img src="docs/capturas/novedades-7.1/arrastrar-cancion.png" alt="Arrastrando una canción a la vista Listas" width="100%">
+
+<img src="docs/capturas/novedades-7.1/arrastrar-carpeta.png" alt="Arrastrando una carpeta a la vista Listas" width="100%">
+
+**🖱️ Menú contextual** (clic derecho) en Biblioteca, Cola, Álbumes, Listas, Radio y Podcasts
+
+<img src="docs/capturas/novedades-7.1/mouse-menu-biblioteca.png" alt="Menú contextual en Biblioteca" width="100%">
+
+<img src="docs/capturas/novedades-7.1/mouse-menu-listas.png" alt="Menú contextual en Listas" width="100%">
+
+<img src="docs/capturas/novedades-7.1/mouse-menu-radio.png" alt="Menú contextual en Radio" width="100%">
+
+<img src="docs/capturas/novedades-7.1/podcasts-episodios-menu.png" alt="Menú contextual en episodios de Podcasts" width="100%">
+
+Más capturas (Cola, Álbumes, directorio de podcasts) en [docs/mouse.md](docs/mouse.md).
+
+</details>
+
+<details>
+<summary><b>📦 Novedades 7.0</b> · carpetas, Radio Browser, importación, podcasts y descargas</summary>
 <br>
 
 **📁 Gestor de carpetas de música** (<kbd>Alt</kbd>+<kbd>M</kbd>)
@@ -176,8 +219,6 @@ MUZORYN es un reproductor de música que **vive dentro de la terminal** (la vent
 ## ⚡ Instalación paso a paso
 
 > **Resumen en 10 segundos:** descarga el proyecto → entra en la carpeta → ejecuta `./install.sh`. El instalador detecta tu distribución, instala las dependencias y compila todo por ti.
->
-> 📦 **¿No quieres compilar ni instalar Rust?** Usa el [**AppImage** (Opción D)](#opción-d--appimage-sin-compilar): un solo archivo que se ejecuta en casi cualquier distribución.
 
 ### Paso 0 · ¿Cómo abro una terminal?
 
@@ -200,7 +241,7 @@ git clone https://github.com/novum-humberto/muzoryn.git
 cd muzoryn
 ```
 
-> 🔁  ¿Sin `git`? Pulsa el botón verde **Code → Download ZIP**, descomprime y entra en la carpeta.
+> 🔁 ¿Sin `git`? Pulsa el botón verde **Code → Download ZIP**, descomprime y entra en la carpeta.
 
 ### Paso 2 · Elige tu método
 
@@ -303,85 +344,7 @@ install -Dm755 target/release/muzoryn ~/.local/bin/muzoryn
 mkdir -p ~/.local/share/muzoryn/themes && cp themes/*.toml ~/.local/share/muzoryn/themes/
 ```
 
-#### Opción D · AppImage (sin compilar)
-
-Un **único archivo ejecutable** que funciona en casi cualquier distribución Linux. No necesitas Rust, ni `cargo`, ni compilar nada; solo FUSE 2 (el paso 2 te dice cómo comprobarlo).
-
-**1 · Descarga el AppImage** desde [Releases](https://github.com/novum-humberto/muzoryn/releases) y guárdalo en una carpeta fija (si lo borras o lo mueves, el enlace del paso 4 dejará de funcionar):
-
-```bash
-mkdir -p ~/Aplicaciones
-mv ~/Descargas/MUZORYN-7.0.1-x86_64.AppImage ~/.local/bin/muzoryn
-```
-
-> 🔁 Cambia `MUZORYN-7.0.1-x86_64.AppImage` por el nombre real del archivo que descargaste.
-
-**2 · Comprueba que tienes FUSE 2.** Los AppImage lo necesitan para montarse y muchas distribuciones modernas **ya no lo traen instalado**:
-
-```bash
-ldconfig -p | grep libfuse.so.2
-```
-
-- Si aparece una línea con `libfuse.so.2`, ya lo tienes: salta al paso 3.
-- Si **no aparece nada**, instálalo:
-
-| Distribución | Comando |
-|---|---|
-| Debian · Ubuntu · Mint | `sudo apt install -y libfuse2` (en Ubuntu 24.04 y Debian 13 el paquete se llama `libfuse2t64`) |
-| Arch · Manjaro · Omarchy | `sudo pacman -S --needed fuse2` |
-| Fedora · RHEL | `sudo dnf install -y fuse-libs` |
-| openSUSE | `sudo zypper install libfuse2` |
-
-> ⚠️ Con `fuse3` **no basta**: necesitas específicamente FUSE **2** (`libfuse.so.2`).
->
-> 💡 **¿No puedes o no quieres instalar FUSE?** Ejecuta el AppImage sin montarlo: `~/Aplicaciones/MUZORYN-7.0.1-x86_64.AppImage --appimage-extract-and-run`. Es más lento al arrancar, pero funciona sin FUSE.
-
-**3 · Dale permiso de ejecución:**
-
-```bash
-chmod +x ~/Aplicaciones/MUZORYN-7.0.1-x86_64.AppImage
-```
-
-**4 · Crea el enlace `muzoryn` en `~/.local/bin`** para poder ejecutarlo desde cualquier carpeta escribiendo solo `muzoryn`:
-
-```bash
-mkdir -p ~/.local/bin
-ln -sf ~/Aplicaciones/MUZORYN-7.0.1-x86_64.AppImage ~/.local/bin/muzoryn
-```
-
-(`-s` crea un enlace simbólico y `-f` reemplaza el enlace anterior si ya existía.)
-
-**5 · Comprueba que `~/.local/bin` está en tu `PATH`.** Si no lo está, el sistema no encontrará el comando `muzoryn`:
-
-```bash
-echo "$PATH" | tr ':' '\n' | grep -x "$HOME/.local/bin"
-```
-
-- Si imprime `/home/tu-usuario/.local/bin`, perfecto: salta al paso 6.
-- Si **no imprime nada**, añádelo y reabre la terminal:
-
-```bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc     # bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc      # zsh
-fish_add_path ~/.local/bin                                   # fish
-```
-
-> 💡 Algunas distribuciones añaden `~/.local/bin` al `PATH` solo si la carpeta ya existe cuando inicias sesión. Si acabas de crearla y sigue sin funcionar, cierra sesión y vuelve a entrar.
-
-**6 · Comprueba la instalación** desde cualquier carpeta:
-
-```bash
-which muzoryn          # debe mostrar: /home/tu-usuario/.local/bin/muzoryn
-muzoryn --version      # debe mostrar: muzoryn 7.0.1
-```
-
-✅ Listo: ya puedes saltar a [Tu primera canción](#-tu-primera-canción-en-3-minutos).
-
-> ℹ️ El AppImage **no instala** temas, iconos ni acceso directo en el menú de aplicaciones: todo va dentro del propio archivo. Tus ajustes, biblioteca y podcasts se guardan igual en `~/.config/muzoryn` y `~/.local/share/muzoryn`.
-
 ### Paso 3 · Que el sistema encuentre el comando
-
-> 📦 Si usaste el **AppImage (Opción D)**, este paso ya está cubierto en su paso 5.
 
 Si al terminar el instalador ve un aviso sobre el `PATH`, añade esta línea a tu `~/.bashrc` (o `~/.zshrc`) y reabre la terminal:
 
@@ -398,14 +361,14 @@ muzoryn --version
 Debes ver algo como:
 
 ```text
-muzoryn 7.0.1
+muzoryn 7.1.0
 ```
 
 ✅ ¡Listo! Ya puedes pasar a la siguiente sección.
 
 ### 🔄 Actualizar desde una versión anterior
 
-Si ya tienes MUZORYN instalado (por ejemplo la 6.9.1-Pro) y quieres pasar a la 7.0.1, **tus ajustes, biblioteca, listas, podcasts y favoritas se conservan** con cualquiera de los dos métodos: viven en `~/.config/muzoryn` y `~/.local/share/muzoryn`, que el instalador y el desinstalador normal no tocan. Las opciones nuevas (como `parallel_downloads`) toman su valor por defecto; no tienes que editar nada.
+Si ya tienes MUZORYN instalado (por ejemplo la 6.9.1-Pro) y quieres pasar a la 7.1, **tus ajustes, biblioteca, listas, podcasts y favoritas se conservan** con cualquiera de los dos métodos: viven en `~/.config/muzoryn` y `~/.local/share/muzoryn`, que el instalador y el desinstalador normal no tocan. Las opciones nuevas (como `parallel_downloads`) toman su valor por defecto; no tienes que editar nada.
 
 > ⚠️ **No uses `--purge` para actualizar:** borra tu configuración, biblioteca, listas y podcasts.
 
@@ -431,7 +394,7 @@ cd muzoryn && git pull        # si clonaste el repositorio
 muzoryn ctl quit              # cierra el daemon antiguo (el desinstalador también lo intenta)
 ./uninstall.sh                # SIN --purge: conserva tus datos
 ./install.sh                  # con las mismas opciones que usaste la primera vez
-muzoryn --version             # debe mostrar: muzoryn 7.0.1
+muzoryn --version             # debe mostrar: muzoryn 7.1.0
 ```
 
 #### Método B · Instalar encima
@@ -439,29 +402,16 @@ muzoryn --version             # debe mostrar: muzoryn 7.0.1
 ```bash
 muzoryn ctl quit              # cierra el daemon antiguo
 ./install.sh                  # con las MISMAS opciones que usaste la primera vez
-muzoryn --version             # debe mostrar: muzoryn 7.0.1
-```
-
-#### Método C · Si usas el AppImage
-
-Los ajustes y datos se conservan igual. Descarga el AppImage nuevo desde [Releases](https://github.com/novum-humberto/muzoryn/releases) y sustituye el anterior:
-
-```bash
-muzoryn ctl quit                                   # cierra el daemon antiguo
-mv ~/Descargas/MUZORYN-7.0.1-x86_64.AppImage ~/Aplicaciones/
-chmod +x ~/Aplicaciones/MUZORYN-7.0.1-x86_64.AppImage
-ln -sf ~/Aplicaciones/MUZORYN-7.0.1-x86_64.AppImage ~/.local/bin/muzoryn
-rm ~/Aplicaciones/MUZORYN-<versión-antigua>-x86_64.AppImage   # opcional: borra el viejo
-muzoryn --version                                  # debe mostrar la versión nueva
+muzoryn --version             # debe mostrar: muzoryn 7.1.0
 ```
 
 > 💡 **Usa las mismas opciones de instalación.** Si instalaste con `--system` o `--prefix ~/apps`, repítelas. Si cambias de ubicación, la versión antigua seguirá instalada en la otra y podrían convivir dos copias. Para comprobarlo: `which -a muzoryn` debe mostrar **una sola** ruta.
 
 **Paso 3 · Comprueba**
 
-- `muzoryn --version` → `muzoryn 7.0.1`.
+- `muzoryn --version` → `muzoryn 7.1.0`.
 - Abre `muzoryn`: tu biblioteca, emisoras y podcasts deben estar donde los dejaste.
-- Si usabas **hooks** y no se ejecutan, mira [docs/hooks.md](docs/hooks.md): desde la 7.0.1 solo se activan si `settings.toml` y su carpeta no son escribibles por otros usuarios.
+- Si usabas **hooks** y no se ejecutan, mira [docs/hooks.md](docs/hooks.md): desde la 7.0.1 (y en la 7.1) solo se activan si `settings.toml` y su carpeta no son escribibles por otros usuarios.
 
 Más detalle en [docs/instalacion.md](docs/instalacion.md#actualizar).
 
@@ -471,15 +421,6 @@ Más detalle en [docs/instalacion.md](docs/instalacion.md#actualizar).
 ./uninstall.sh            # borra el programa, conserva tus ajustes y biblioteca
 ./uninstall.sh --purge    # borra TAMBIÉN configuración, biblioteca, listas y podcasts
 ```
-
-**¿Instalaste el AppImage?** No hay desinstalador: cierra el daemon y borra el enlace y el archivo.
-
-```bash
-muzoryn ctl quit
-rm ~/.local/bin/muzoryn ~/Aplicaciones/MUZORYN-7.0.1-x86_64.AppImage
-```
-
-Tus datos se conservan. Si también quieres borrarlos: `rm -r ~/.config/muzoryn ~/.local/share/muzoryn` (⚠️ elimina configuración, biblioteca, listas y podcasts).
 
 ---
 
@@ -601,8 +542,8 @@ MUZORYN_GRAPHICS=kitty muzoryn      # kitty | iterm | sixel | blocks
 | <kbd>3</kbd> | **Búsqueda** | Búsqueda global instantánea |
 | <kbd>4</kbd> | **Cola** | Reordenar (<kbd>Alt</kbd>+<kbd>↑↓</kbd>), quitar, vaciar (<kbd>Ctrl</kbd>+<kbd>X</kbd>) |
 | <kbd>5</kbd> | **Álbumes y artistas** | Cuadrícula con portadas; pestañas Álbumes / Artistas / Géneros |
-| <kbd>6</kbd> | **Listas** | Favoritas y tus listas; importar, exportar, añadir/quitar carpetas y canciones |
-| <kbd>7</kbd> | **Radio** | Emisoras HTTP en directo, Radio Browser, importar/exportar |
+| <kbd>6</kbd> | **Listas** | Playlists locales en tres zonas; pistas sueltas, quitar, reordenar; importar, exportar, añadir/quitar carpetas y canciones; arrastrar y soltar |
+| <kbd>7</kbd> | **Radio** | Emisoras en directo, playlists independientes, Radio Browser, importar/exportar |
 | <kbd>8</kbd> | **Podcasts** | Feeds RSS, directorio en español, marcado y descargas (<kbd>Ctrl</kbd>+<kbd>D</kbd>) |
 | <kbd>9</kbd> | **Letras** | Letras `.lrc` con desfase ±0,5 s (<kbd>[</kbd> <kbd>]</kbd>) |
 | <kbd>0</kbd> | **Audio y EQ** | Ecualizador de 10 bandas, ReplayGain, crossfade |
@@ -643,13 +584,44 @@ Otro archivo: `MUZORYN_KEYS=/ruta/mis-atajos.toml muzoryn`
 
 ---
 
+## 🖱️ Mouse y arrastrar y soltar
+
+El teclado sigue siendo el método principal, pero todo se puede hacer también con el mouse (terminal con reporte de mouse; la ventana debe medir al menos 70 × 20).
+
+| Gesto | Qué hace |
+|---|---|
+| **Clic** en el menú lateral | Cambia de vista |
+| **Clic** en una fila, pestaña o sección | La selecciona (Biblioteca, Búsqueda, Cola, Álbumes, Listas, Radio, Podcasts, EQ, Ajustes) |
+| **Doble clic** | Reproduce o abre (como `Enter`) |
+| **Clic derecho** | Selecciona y abre el **menú contextual** de acciones de esa vista |
+| **Rueda** | Mueve la selección; sobre el reproductor, sube/baja el volumen |
+| **Clic en la barra de progreso / volumen** | Salta a ese punto / fija el volumen |
+| **Clic en los botones del reproductor** | Anterior · pausa · siguiente · aleatorio · repetir |
+
+<div align="center">
+<img src="docs/capturas/novedades-7.1/mouse-menu-listas.png" alt="Menú contextual de la vista Listas" width="100%">
+<br><sub>Clic derecho en Listas: reproducir, añadir a la cola, nueva/renombrar lista, quitar, importar y exportar</sub>
+</div>
+
+**Arrastrar y soltar:** arrastra archivos o carpetas desde tu gestor de archivos a la terminal.
+
+| Vista donde sueltas | Resultado |
+|---|---|
+| Biblioteca · Búsqueda · Álbumes | Las carpetas pasan a ser carpetas de música y se escanean; las canciones sueltas se indexan |
+| Cola · Inicio | Se añaden a la cola |
+| Listas | Se añaden a la playlist elegida (no a Favoritas) |
+
+Los archivos nunca se mueven ni se borran. Detalle completo, menús por vista y diálogos en **[docs/mouse.md](docs/mouse.md)**.
+
+---
+
 ## 📻 Radio
 
 <div align="center"><img src="docs/capturas/radio.png" alt="Radio" width="90%"></div>
 
 1. Pulsa <kbd>7</kbd>.
 2. **Añadir por URL:** <kbd>a</kbd> → pega la dirección del stream → Enter → escribe un nombre (o déjalo vacío).
-3. **Descubrir:** <kbd>Tab</kbd> hasta **Explorar Radio Browser** → <kbd>/</kbd> y escribe tu búsqueda.
+3. **Descubrir:** <kbd>Tab</kbd> hasta **Explorar Radio Browser** → <kbd>/</kbd> y escribe tu búsqueda. <kbd>l</kbd> añade el resultado a una playlist existente o crea una nueva.
 
 ```text
 género:salsa país:cuba idioma:español
@@ -659,10 +631,11 @@ género:salsa país:cuba idioma:español
 
 | Sección (<kbd>Tab</kbd> las recorre) | Para qué sirve |
 |---|---|
-| Mis emisoras | Las que has guardado |
+| Todas | Emisoras guardadas individualmente o añadidas desde Radio Browser |
 | Favoritas ★ | Márcalas con <kbd>f</kbd> |
 | Recientes | Las últimas 10 reproducidas |
-| Explorar Radio Browser | Busca nuevas emisoras |
+| Playlists | Listas independientes; <kbd>Ctrl</kbd>+<kbd>N</kbd> crea, <kbd>i</kbd> importa, <kbd>Enter</kbd> abre |
+| Explorar Radio Browser | Busca nuevas emisoras; <kbd>l</kbd> las añade a una playlist |
 
 Estados que verás: `Conectando…` → `En vivo` → `Reconectando…` → `Emisora no disponible`. Si el stream se corta, se reintenta solo.
 
@@ -670,8 +643,10 @@ Estados que verás: `Conectando…` → `En vivo` → `Reconectando…` → `Emi
 
 | Tecla (en Radio) | Acción |
 |:-:|---|
-| <kbd>i</kbd> | Abre un navegador de archivos; elige un `.m3u`, `.m3u8`, `.pls`, `.xspf` o `.json`. Se **añaden** a tus emisoras y se omiten las URLs duplicadas |
-| <kbd>Ctrl</kbd>+<kbd>E</kbd> | Exporta a M3U, M3U8, PLS, XSPF y JSON en `~/.local/share/muzoryn/exports/radio/`. En *Mis emisoras* exporta las guardadas; en *Radio Browser*, los resultados de la búsqueda actual |
+| <kbd>i</kbd> | Importa `.m3u`, `.m3u8`, `.pls`, `.xspf` o `.json` como una playlist independiente con el nombre del archivo |
+| <kbd>Ctrl</kbd>+<kbd>N</kbd> | Crea una playlist de radio vacía |
+| <kbd>l</kbd> | Añade la emisora seleccionada a una playlist existente o crea una nueva escribiendo su nombre |
+| <kbd>Ctrl</kbd>+<kbd>E</kbd> | Exporta Todas, los resultados de Radio Browser o la playlist abierta a formatos compatibles |
 
 Solo se aceptan direcciones `http://` y `https://`. Más detalle en [docs/radio.md](docs/radio.md).
 
@@ -705,7 +680,21 @@ Las descargas van a `~/.local/share/muzoryn/podcasts/<canal>/`. Más en [docs/de
 
 ---
 
-## 🗂️ Listas y selección múltiple
+## 🗂️ Listas y playlists locales
+
+<div align="center">
+<img src="docs/capturas/novedades-7.1/listas-tres-paneles.png" alt="Vista Listas: playlists, pistas y acciones" width="100%">
+</div>
+
+La vista <kbd>6</kbd> tiene **tres zonas** (<kbd>Tab</kbd> alterna): **Playlists**, **pistas** de la lista elegida y **Acciones**. Puedes recorrer y reproducir pistas sin cargar la playlist en la cola.
+
+| Zona | Teclas |
+|---|---|
+| Playlists | <kbd>Enter</kbd> reproduce la lista · <kbd>Ctrl</kbd>+<kbd>N</kbd> nueva · <kbd>F2</kbd> renombra · <kbd>x</kbd> elimina · <kbd>i</kbd> importa · <kbd>Ctrl</kbd>+<kbd>E</kbd> exporta |
+| Pistas | <kbd>Enter</kbd> reproduce **solo esa pista** · <kbd>x</kbd> la quita de la lista (el archivo se conserva; en Favoritas solo quita la marca) · <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd> la reordenan y el orden se guarda |
+| Acciones | Crear, editar nombre, eliminar, importar, exportar, añadir/quitar carpeta o canción |
+
+### Selección múltiple
 
 1. <kbd>6</kbd> → elige la lista destino (o <kbd>Ctrl</kbd>+<kbd>N</kbd> para crear una).
 2. Ve marcando pistas con <kbd>m</kbd> en Biblioteca, Álbumes, Búsqueda o Cola (las marcadas muestran `+`).
@@ -821,7 +810,7 @@ muzoryn ctl quit                 # detener el daemon
 
 ### ⏯️ Teclas multimedia del teclado
 
-MUZORYN ofrece MPRIS 2 si se compila con `--features mpris` (`playerctl`, teclas multimedia, widgets del escritorio). Sin esa opción, enlaza tus teclas con `muzoryn ctl`:
+MUZORYN incluye **MPRIS 2** por defecto (`playerctl`, teclas multimedia, widgets del escritorio). Si compilas sin él (`--no-default-features`), enlaza tus teclas con `muzoryn ctl`:
 
 <details>
 <summary><b>Hyprland / Omarchy</b></summary>
@@ -851,7 +840,7 @@ bindsym XF86AudioStop exec muzoryn ctl stop
 
 Marca cada punto a medida que lo pruebes:
 
-- [ ] `muzoryn --version` muestra `muzoryn 7.0.1`
+- [ ] `muzoryn --version` muestra `muzoryn 7.1.0`
 - [ ] `muzoryn --help` muestra la ayuda
 - [ ] `muzoryn` abre la interfaz con colores y sin caracteres rotos
 - [ ] <kbd>2</kbd> muestra tus canciones (si no, pulsa <kbd>u</kbd> y revisa `music_dirs`)
@@ -887,22 +876,6 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 Ponlo en `~/.bashrc` o `~/.zshrc` y reabre la terminal.
-</details>
-
-<details>
-<summary><b>❌ AppImage: <code>dlopen(): error loading libfuse.so.2</code> o «AppImages require FUSE to run»</b></summary>
-
-Falta **FUSE 2**. Instálalo según tu distribución (tabla del [paso 2 de la Opción D](#opción-d--appimage-sin-compilar)); por ejemplo, en Debian/Ubuntu: `sudo apt install -y libfuse2` (`libfuse2t64` en Ubuntu 24.04 y Debian 13). Para comprobarlo: `ldconfig -p | grep libfuse.so.2`.
-
-Para salir del paso sin instalar nada: `muzoryn --appimage-extract-and-run`.
-</details>
-
-<details>
-<summary><b>❌ AppImage: <code>Permission denied</code> o <code>Exec format error</code></b></summary>
-
-- `Permission denied`: falta el permiso de ejecución → `chmod +x ~/Aplicaciones/<archivo>.AppImage`.
-- `Exec format error`: el AppImage es para otra arquitectura (por ejemplo, descargaste el de `x86_64` en un equipo ARM). Descarga el que corresponda a `uname -m`.
-- `No such file or directory` al ejecutar `muzoryn`: el enlace apunta a un archivo que ya no existe (lo moviste o borraste). Vuelve a crearlo con `ln -sf` (paso 4 de la Opción D).
 </details>
 
 <details>
@@ -962,7 +935,8 @@ Un `settings.toml` o `keys.toml` con sintaxis inválida se informa antes de abri
 
 - Las emisoras y feeds por defecto (SomaFM, Radio Paradise, NPR) son **ejemplos**: sustitúyelos por los tuyos.
 - Los streams de red no admiten *seek* (avanzar/retroceder).
-- MPRIS es opcional (`cargo build --release --features mpris`); el *gapless* es experimental (crossfade 0).
+- MPRIS se compila por defecto (desactivable con `--no-default-features`); el *gapless* es experimental (crossfade 0).
+- Arrastrar y soltar depende de que tu terminal y gestor de archivos entreguen la ruta como texto pegado; el mouse requiere una terminal con reporte de mouse y al menos 70 × 20 celdas.
 - El daemon y el socket Unix están pensados para Linux/Unix.
 - Con colas de miles de pistas conviene usar la interfaz integrada en lugar de un daemon remoto.
 - Un cliente antiguo con un daemon nuevo (o al revés) puede mostrar la cola vacía: reinicia el daemon al actualizar (`muzoryn ctl quit`).
@@ -985,12 +959,15 @@ muzoryn/
 │   ├── downloads.rs   gestor de descargas (cola, límite, progreso)
 │   ├── hooks.rs       hooks: confianza, cuarentena y ejecución
 │   ├── playlist_io.rs / radio_playlist_io.rs   importar y exportar listas y emisoras
+│   ├── dropped.rs     rutas soltadas (arrastrar y soltar)
+│   ├── mpris.rs       control MPRIS 2 por D-Bus
 │   ├── radio_browser.rs / podcast_directory.rs   directorios en línea
 │   ├── app.rs · ui.rs · widgets.rs · theme.rs    interfaz y temas
 │   └── main.rs        arranque y línea de comandos
 ├── themes/            12 temas .toml
 ├── config/keys.toml   atajos de ejemplo
 ├── tests/tui.rs       pruebas de interfaz
+├── test.sh            verificación integral (formato, pruebas, Clippy)
 ├── install.sh · uninstall.sh
 ├── CHANGELOG.md       historial de cambios
 └── docs/              documentación completa e imágenes del README
@@ -1008,8 +985,9 @@ Toda la documentación de la aplicación está en **[docs/README.md](docs/README
 | 🎧 Primeros pasos | [docs/primeros-pasos.md](docs/primeros-pasos.md) |
 | 🗺️ Las 12 vistas | [docs/vistas.md](docs/vistas.md) |
 | ⌨️ Todos los atajos y cómo cambiarlos | [docs/atajos.md](docs/atajos.md) |
-| 📚 Biblioteca, carpetas y listas | [docs/biblioteca-y-listas.md](docs/biblioteca-y-listas.md) |
-| 📻 Radio y Radio Browser | [docs/radio.md](docs/radio.md) |
+| 🖱️ Mouse y arrastrar y soltar | [docs/mouse.md](docs/mouse.md) |
+| 📚 Biblioteca, carpetas y playlists locales | [docs/biblioteca-y-listas.md](docs/biblioteca-y-listas.md) |
+| 📻 Radio, playlists de radio y Radio Browser | [docs/radio.md](docs/radio.md) |
 | 🎙️ Podcasts | [docs/podcasts.md](docs/podcasts.md) |
 | ⬇️ Gestor de descargas | [docs/descargas.md](docs/descargas.md) |
 | 🧩 Daemon y control externo | [docs/daemon-y-control.md](docs/daemon-y-control.md) |
@@ -1031,6 +1009,14 @@ Toda la documentación de la aplicación está en **[docs/README.md](docs/README
 4. Abre un *Pull Request* explicando el cambio.
 
 ¿Encontraste un fallo? Abre un *issue* con: tu distribución, tu terminal, la versión (`muzoryn --version`) y los pasos para reproducirlo.
+
+## 🧩 Desarrollo y mantenimiento
+
+**MUZORYN** es un proyecto desarrollado y mantenido por el equipo de **Novum Comunidad Oficial**.
+
+Durante su desarrollo se han utilizado herramientas de inteligencia artificial como **ChatGPT (OpenAI)** y **Claude (Anthropic)** como apoyo en tareas de programación, análisis, depuración y documentación.
+
+La dirección del proyecto, sus decisiones técnicas y su mantenimiento corresponden al equipo de Novum Comunidad Oficial.
 
 ## 📜 Licencia
 

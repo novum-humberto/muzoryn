@@ -1,6 +1,6 @@
 [package]
 name = "muzoryn"
-version = "7.0.1"
+version = "7.1.0"
 edition = "2021"
 rust-version = "1.82"
 description = "MUZORYN: reproductor musical en terminal (Rust, Ratatui, Rodio)"
@@ -28,23 +28,4 @@ mpris = ["dep:zbus"]
 [profile.release]
 lto = "thin"
 codegen-units = 1
-
-[package.metadata.appimage]
-# Ruta a tu archivo .desktop (que ya tienes creado)
-desktop_entry = "muzoryn.desktop"
-
-# Ruta a un icono. Puede ser cualquier PNG, incluso uno vacío para probar.
-icon = "icon.png"
-
-# Incluye automáticamente las librerías compartidas de las que dependa tu app.
-auto_link = true
-
-# Excluye las librerías base que TODO Linux tiene para no engordar el AppImage.
-auto_link_exclude_list = [
-    "libc.so*",
-    "libdl.so*",
-    "libpthread.so*",
-    "libm.so*",
-    "libgcc_s.so*",
-    "ld-linux*.so*"
-]
+strip = true

@@ -10,7 +10,7 @@
 Requisitos: Rust estable ≥ 1.82, un compilador de C y, en Linux, `libasound2-dev` y `pkg-config` (o su equivalente en tu distribución). Detalle en [docs/instalacion.md](docs/instalacion.md) y [docs/desarrollo.md](docs/desarrollo.md).
 
 ```bash
-git clone https://github.com/TU-USUARIO/muzoryn.git
+git clone https://github.com/novum-humberto/muzoryn.git
 cd muzoryn
 cargo build
 ```
@@ -34,7 +34,7 @@ cargo build
 - **Seguridad:** valida las URLs, rutas y entradas externas antes de usarlas, y ten en cuenta las medidas descritas en [docs/seguridad.md](docs/seguridad.md).
 
 ## Qué ayuda especialmente
-- Probar el **gapless** y **MPRIS** en tu escritorio (GNOME, KDE, Hyprland, sway…) y contar el resultado: [docs/gapless.md](docs/gapless.md), [docs/mpris.md](docs/mpris.md).
+- Probar el **gapless** y **MPRIS** en tu escritorio (GNOME, KDE, Hyprland, sway…) y contar el resultado. La información sobre MPRIS está en [docs/daemon-y-control.md](docs/daemon-y-control.md).
 - Probar el instalador en distribuciones distintas.
 - Reportar emisoras o feeds que no funcionen.
 

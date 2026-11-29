@@ -9,8 +9,8 @@ Se cambia de vista con las teclas numéricas, `v` y `,`. El menú lateral tambi�
 | `3` | **Búsqueda** | Búsqueda global instantánea: canciones, álbumes y artistas |
 | `4` | **Cola** | Reordenar (`Alt+↑`/`Alt+↓`), quitar (`x`), vaciar (`Ctrl+X`) |
 | `5` | **Álbumes y artistas** | Cuadrícula con portadas; pestañas Álbumes / Artistas / Géneros |
-| `6` | **Listas** | Favoritas y listas propias; importar, exportar, añadir/quitar carpetas y canciones |
-| `7` | **Radio** | Mis emisoras, Favoritas ★, Recientes y Radio Browser; importar/exportar |
+| `6` | **Listas** | Playlists locales en tres zonas (playlists · pistas · acciones): navegar y reproducir pistas sueltas, quitar sin borrar archivos, reordenar con `Alt+↑`/`Alt+↓`; importar, exportar, añadir/quitar carpetas y canciones; arrastrar y soltar música |
+| `7` | **Radio** | Todas, Favoritas ★, Recientes, Playlists independientes y Radio Browser; importar/exportar; `←`/`→` y `Tab` recorren las secciones |
 | `8` | **Podcasts** | Feeds RSS, directorio en español, episodios, marcado y descargas |
 | `9` | **Letras** | Letras sincronizadas desde `.lrc`, con desfase ajustable con `[` y `]` (±0,5 s) |
 | `0` | **Audio y EQ** | Ecualizador de 10 bandas, presets, ReplayGain, crossfade |
@@ -19,4 +19,4 @@ Se cambia de vista con las teclas numéricas, `v` y `,`. El menú lateral tambi�
 
 En Álbumes y Audio, `←`/`→` mueven la selección en lugar de buscar dentro de la pista.
 
-Imagen de diseño de referencia: [`interfaz.png`](interfaz.png) (creada con el nombre antiguo «Sonora»).
+> 🖱️ Todas las vistas se pueden manejar también con el mouse (clic, doble clic, rueda y menú contextual con clic derecho). Ver [Mouse y arrastrar y soltar](mouse.md).
